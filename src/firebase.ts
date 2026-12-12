@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import { getAuth, GoogleAuthProvider, type Auth } from 'firebase/auth';
 import {
   collection,
   deleteDoc,
@@ -24,12 +24,63 @@ import {
   ref,
   uploadBytes,
 } from 'firebase/storage';
-import firebaseConfig from '../firebase-applet-config.json';
+import appletConfig from '../firebase-applet-config.json';
 import { PRODI_ID } from './types/prodi';
 
+const env = import.meta.env;
+const fallbackConfig =
+  appletConfig.projectId === 'epicore-7de00' ? appletConfig : undefined;
+
+const resolvedProjectId = (
+  env.VITE_FIREBASE_PROJECT_ID ||
+  fallbackConfig?.projectId ||
+  'epicore-7de00'
+).trim();
+
+const resolvedDatabaseId = (
+  env.VITE_FIREBASE_FIRESTORE_DATABASE_ID ||
+  fallbackConfig?.firestoreDatabaseId ||
+  '(default)'
+).trim();
+
+const resolvedMeasurementId = (
+  env.VITE_FIREBASE_MEASUREMENT_ID ||
+  fallbackConfig?.measurementId ||
+  ''
+).trim();
+
+const firebaseConfig = {
+  apiKey: (env.VITE_FIREBASE_API_KEY || fallbackConfig?.apiKey || '').trim(),
+  authDomain: (
+    env.VITE_FIREBASE_AUTH_DOMAIN ||
+    fallbackConfig?.authDomain ||
+    `${resolvedProjectId}.firebaseapp.com`
+  ).trim(),
+  projectId: resolvedProjectId,
+  storageBucket: (
+    env.VITE_FIREBASE_STORAGE_BUCKET ||
+    fallbackConfig?.storageBucket ||
+    ''
+  ).trim(),
+  messagingSenderId: (
+    env.VITE_FIREBASE_MESSAGING_SENDER_ID ||
+    fallbackConfig?.messagingSenderId ||
+    ''
+  ).trim(),
+  appId: (env.VITE_FIREBASE_APP_ID || fallbackConfig?.appId || '').trim(),
+  ...(resolvedMeasurementId ? { measurementId: resolvedMeasurementId } : {}),
+};
+
+export const isFirebaseConfigured = Boolean(
+  firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.appId
+);
+
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
-export const auth = getAuth(app);
+export const db =
+  resolvedDatabaseId && resolvedDatabaseId !== '(default)'
+    ? getFirestore(app, resolvedDatabaseId)
+    : getFirestore(app);
+export const auth: Auth | null = isFirebaseConfigured ? getAuth(app) : null;
 export const storage = getStorage(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
@@ -68,13 +119,13 @@ export function handleFirestoreError(
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
-      userId: auth.currentUser?.uid ?? null,
-      email: auth.currentUser?.email ?? null,
-      emailVerified: auth.currentUser?.emailVerified ?? null,
-      isAnonymous: auth.currentUser?.isAnonymous ?? null,
-      tenantId: auth.currentUser?.tenantId ?? null,
+      userId: auth?.currentUser?.uid ?? null,
+      email: auth?.currentUser?.email ?? null,
+      emailVerified: auth?.currentUser?.emailVerified ?? null,
+      isAnonymous: auth?.currentUser?.isAnonymous ?? null,
+      tenantId: auth?.currentUser?.tenantId ?? null,
       providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
+        auth?.currentUser?.providerData?.map((provider) => ({
           providerId: provider.providerId,
           email: provider.email,
         })) || [],
@@ -148,7 +199,7 @@ export async function listProdiCollection<T>(
   extraConstraints: QueryConstraint[] = [],
   maxDocs = 200
 ): Promise<T[]> {
-  if (!auth.currentUser) return [];
+  if (!auth?.currentUser) return [];
   try {
     const q = query(
       collection(db, collectionName),
@@ -164,7 +215,7 @@ export async function listProdiCollection<T>(
 }
 
 export async function getProdiDoc<T>(collectionName: string, docId: string): Promise<T | null> {
-  if (!auth.currentUser) return null;
+  if (!auth?.currentUser) return null;
   const path = `${collectionName}/${docId}`;
   try {
     const snap = await getDoc(doc(db, collectionName, docId));
@@ -180,7 +231,7 @@ export async function logProdiActivity(
   targetId: string,
   summary: string
 ): Promise<void> {
-  const user = auth.currentUser;
+  const user = auth?.currentUser;
   if (!user) return;
   const logId = generateSafeId('log');
   try {
@@ -206,7 +257,7 @@ export async function createProdiDoc<T extends object>(
   payload: Omit<T, 'id' | 'prodiId' | 'createdAt' | 'updatedAt' | 'createdBy' | 'updatedBy'>,
   auditSummary?: string
 ): Promise<void> {
-  const user = auth.currentUser;
+  const user = auth?.currentUser;
   if (!user) throw new Error('Pengguna belum terautentikasi.');
   const path = `${collectionName}/${docId}`;
   try {
@@ -234,7 +285,7 @@ export async function updateProdiDoc(
   updates: Record<string, unknown>,
   auditSummary?: string
 ): Promise<void> {
-  const user = auth.currentUser;
+  const user = auth?.currentUser;
   if (!user) throw new Error('Pengguna belum terautentikasi.');
   const path = `${collectionName}/${docId}`;
   try {
@@ -257,7 +308,7 @@ export async function deleteProdiDoc(
   docId: string,
   auditSummary?: string
 ): Promise<void> {
-  const user = auth.currentUser;
+  const user = auth?.currentUser;
   if (!user) throw new Error('Pengguna belum terautentikasi.');
   const path = `${collectionName}/${docId}`;
   try {
@@ -271,7 +322,7 @@ export async function deleteProdiDoc(
 }
 
 export async function listRecentActivityLogs(maxLogs = 25): Promise<unknown[]> {
-  if (!auth.currentUser) return [];
+  if (!auth?.currentUser) return [];
   try {
     const q = query(
       collection(db, 'activityLogs'),

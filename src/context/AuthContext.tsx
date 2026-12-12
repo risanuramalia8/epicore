@@ -14,6 +14,7 @@ import {
   emailToInviteId,
   googleProvider,
   handleFirestoreError,
+  isFirebaseConfigured,
   listProdiCollection,
   OperationType,
   testConnection,
@@ -105,6 +106,9 @@ function getGoogleAuthErrorMessage(error: unknown): string {
       return 'Terlalu banyak percobaan masuk dalam waktu singkat. Silakan tunggu beberapa menit lalu coba kembali.';
     case 'auth/web-storage-unsupported':
       return 'Browser Anda menonaktifkan penyimpanan web atau cookie yang dibutuhkan untuk proses masuk Google.';
+    case 'auth/invalid-api-key':
+    case 'auth/configuration-not-found':
+      return 'Konfigurasi Firebase Web App untuk project epicore-7de00 belum lengkap atau belum valid. Periksa environment variables VITE_FIREBASE_* di Vercel atau file firebase-applet-config.json.';
     default:
       return 'Proses masuk dengan akun Google gagal diproses. Silakan coba beberapa saat lagi.';
   }
@@ -369,6 +373,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   useEffect(() => {
+    if (!auth || !isFirebaseConfigured) {
+      setAuthReady(true);
+      return;
+    }
+
     void testConnection();
     void getRedirectResult(auth).catch((error) => {
       setAuthError(getGoogleAuthErrorMessage(error));
@@ -391,6 +400,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signInWithGoogle = async () => {
     setAuthError(null);
+    if (!auth || !isFirebaseConfigured) {
+      setAuthError(
+        'Konfigurasi Firebase Web App untuk project epicore-7de00 belum diisi. Lengkapi variabel VITE_FIREBASE_* di Vercel atau isi firebase-applet-config.json.'
+      );
+      return;
+    }
+
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (error) {
@@ -414,6 +430,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const signOut = async () => {
+    if (!auth) return;
     await fbSignOut(auth);
   };
 
