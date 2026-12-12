@@ -1,5 +1,12 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut as fbSignOut, type User } from 'firebase/auth';
+import {
+  getRedirectResult,
+  onAuthStateChanged,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut as fbSignOut,
+  type User,
+} from 'firebase/auth';
 import { doc, getDoc, serverTimestamp, setDoc, writeBatch } from 'firebase/firestore';
 import {
   auth,
@@ -64,6 +71,43 @@ const AuthContext = createContext<AuthContextValue>({
 
 export function useAuth() {
   return useContext(AuthContext);
+}
+
+function getGoogleAuthErrorMessage(error: unknown): string {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code)
+      : '';
+
+  const currentHost =
+    typeof window !== 'undefined' && window.location.hostname
+      ? window.location.hostname
+      : 'domain ini';
+
+  switch (code) {
+    case 'auth/unauthorized-domain':
+      return `Domain "${currentHost}" belum diizinkan pada Firebase Authentication. Hubungi administrator untuk menambahkan domain tersebut ke menu Authorized Domains di Firebase Console.`;
+    case 'auth/popup-closed-by-user':
+      return 'Jendela masuk Google ditutup sebelum proses autentikasi selesai. Silakan coba lagi.';
+    case 'auth/cancelled-popup-request':
+      return 'Permintaan masuk sebelumnya dibatalkan karena ada jendela autentikasi lain yang masih terbuka. Silakan coba kembali.';
+    case 'auth/popup-blocked':
+      return 'Pop-up login Google diblokir oleh browser Anda. Mohon izinkan pop-up untuk situs ini atau coba kembali.';
+    case 'auth/operation-not-allowed':
+      return 'Metode masuk dengan Google belum diaktifkan di Firebase Authentication. Hubungi administrator sistem.';
+    case 'auth/network-request-failed':
+      return 'Koneksi internet bermasalah saat menghubungi layanan Google. Periksa jaringan Anda lalu coba lagi.';
+    case 'auth/user-disabled':
+      return 'Akun Google ini dinonaktifkan pada layanan autentikasi. Hubungi administrator sistem.';
+    case 'auth/account-exists-with-different-credential':
+      return 'Email ini sudah terdaftar menggunakan metode masuk lain.';
+    case 'auth/too-many-requests':
+      return 'Terlalu banyak percobaan masuk dalam waktu singkat. Silakan tunggu beberapa menit lalu coba kembali.';
+    case 'auth/web-storage-unsupported':
+      return 'Browser Anda menonaktifkan penyimpanan web atau cookie yang dibutuhkan untuk proses masuk Google.';
+    default:
+      return 'Proses masuk dengan akun Google gagal diproses. Silakan coba beberapa saat lagi.';
+  }
 }
 
 function formatSemesterLabel(rawSemester: string): string {
@@ -326,6 +370,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     void testConnection();
+    void getRedirectResult(auth).catch((error) => {
+      setAuthError(getGoogleAuthErrorMessage(error));
+    });
+
     const unsub = onAuthStateChanged(auth, async (user) => {
       setFirebaseUser(user);
       if (user) {
@@ -346,11 +394,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (error) {
-      setAuthError(
-        error instanceof Error
-          ? error.message
-          : 'Login Google dibatalkan atau gagal diproses.'
-      );
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? String((error as { code?: unknown }).code)
+          : '';
+
+      if (code === 'auth/popup-blocked') {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (redirectError) {
+          setAuthError(getGoogleAuthErrorMessage(redirectError));
+          return;
+        }
+      }
+
+      setAuthError(getGoogleAuthErrorMessage(error));
     }
   };
 
