@@ -1,0 +1,6 @@
+{
+  "name": "PRODI MANAGEMENT SYSTEM — D3 Pengawasan Epidemiologi",
+  "description": "Integrated Study Program Management System untuk Program Studi D3 Pengawasan Epidemiologi Poltekkes Kemenkes Palembang.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

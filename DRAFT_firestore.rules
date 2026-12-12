@@ -1,0 +1,1293 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default-Deny Catch-All)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Primitives & Identity Helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isProdiDoc(data) {
+      return data.prodiId == 'd3-pengawasan-epidemiologi';
+    }
+
+    function isBootstrappedSuperAdmin() {
+      return isVerified() && request.auth.token.email == 'risanuramalia8@gmail.com';
+    }
+
+    function userExists() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function getUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isActiveStaff() {
+      return isBootstrappedSuperAdmin() || (
+        isVerified() &&
+        userExists() &&
+        getUserData().status == 'active'
+      );
+    }
+
+    function isSuperAdmin() {
+      return isBootstrappedSuperAdmin() || (
+        isActiveStaff() &&
+        getUserData().role == 'Super Admin'
+      );
+    }
+
+    function isAdminOrLeader() {
+      return isBootstrappedSuperAdmin() || (
+        isActiveStaff() &&
+        getUserData().role in ['Super Admin', 'Admin Program Studi', 'Kaprodi', 'Sekretaris Prodi']
+      );
+    }
+
+    function canEditOperational() {
+      return isBootstrappedSuperAdmin() || (
+        isActiveStaff() &&
+        getUserData().role in [
+          'Super Admin',
+          'Admin Program Studi',
+          'Kaprodi',
+          'Sekretaris Prodi',
+          'Penanggung Jawab Modul/Indikator',
+          'Dosen/Tim'
+        ]
+      );
+    }
+
+    function isValidAuditCreate(data) {
+      return isProdiDoc(data) &&
+        data.createdAt == request.time &&
+        data.updatedAt == request.time &&
+        data.createdBy == request.auth.uid &&
+        data.updatedBy == request.auth.uid;
+    }
+
+    function isValidAuditUpdate(data) {
+      return isProdiDoc(data) &&
+        data.createdAt == existing().createdAt &&
+        data.createdBy == existing().createdBy &&
+        data.prodiId == existing().prodiId &&
+        data.updatedAt == request.time &&
+        data.updatedBy == request.auth.uid;
+    }
+
+    function isValidSmallStringList(arr, maxLen) {
+      return arr is list &&
+        arr.size() <= maxLen &&
+        (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 120));
+    }
+
+    function isReqStr(data, key, maxLen) {
+      return (key in data) && data[key] is string && data[key].size() <= maxLen;
+    }
+
+    function isOptStr(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptNum(data, key) {
+      return !(key in data) || data[key] is number;
+    }
+
+    function isValidBoundedProdiBase(data, docId) {
+      return data.id == docId &&
+        isProdiDoc(data) &&
+        data.keys().size() <= 35;
+    }
+
+    // 3. Entity Validation Blueprints
+    function isValidUserAccount(data, userId) {
+      return data.keys().hasAll(['uid', 'prodiId', 'email', 'displayName', 'role', 'status', 'assignedModules', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly(['uid', 'prodiId', 'email', 'displayName', 'phone', 'nip', 'role', 'status', 'assignedModules', 'inviteId', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.uid == userId &&
+        isProdiDoc(data) &&
+        isReqStr(data, 'email', 160) && data.email.size() >= 3 &&
+        isReqStr(data, 'displayName', 120) && data.displayName.size() >= 1 &&
+        isOptStr(data, 'phone', 32) &&
+        isOptStr(data, 'nip', 40) &&
+        (!('inviteId' in data) || isValidId(data.inviteId)) &&
+        data.role in ['Super Admin', 'Admin Program Studi', 'Kaprodi', 'Sekretaris Prodi', 'Penanggung Jawab Modul/Indikator', 'Dosen/Tim', 'Reviewer/Pimpinan'] &&
+        data.status in ['active', 'pending', 'inactive'] &&
+        isValidSmallStringList(data.assignedModules, 20);
+    }
+
+    function isValidUserDirectory(data, userId) {
+      return data.keys().hasAll(['uid', 'prodiId', 'displayName', 'role', 'status', 'assignedModules', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly(['uid', 'prodiId', 'displayName', 'role', 'status', 'assignedModules', 'inviteId', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.uid == userId &&
+        isProdiDoc(data) &&
+        isReqStr(data, 'displayName', 120) && data.displayName.size() >= 1 &&
+        (!('inviteId' in data) || isValidId(data.inviteId)) &&
+        data.role in ['Super Admin', 'Admin Program Studi', 'Kaprodi', 'Sekretaris Prodi', 'Penanggung Jawab Modul/Indikator', 'Dosen/Tim', 'Reviewer/Pimpinan'] &&
+        data.status in ['active', 'pending', 'inactive'] &&
+        isValidSmallStringList(data.assignedModules, 20);
+    }
+
+    function isValidUserInvitation(data, inviteId) {
+      return isValidBoundedProdiBase(data, inviteId) &&
+        data.keys().hasAll(['id', 'prodiId', 'email', 'displayName', 'role', 'status', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'prodiId', 'email', 'displayName', 'role', 'status', 'claimedUid', 'notes', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        isReqStr(data, 'email', 160) && data.email.size() >= 3 && data.email == data.email.lower() &&
+        isReqStr(data, 'displayName', 120) && data.displayName.size() >= 1 &&
+        data.role in ['Super Admin', 'Admin Program Studi', 'Kaprodi', 'Sekretaris Prodi', 'Penanggung Jawab Modul/Indikator', 'Dosen/Tim', 'Reviewer/Pimpinan'] &&
+        data.status in ['pending', 'claimed'] &&
+        (!('claimedUid' in data) || isValidId(data.claimedUid)) &&
+        isOptStr(data, 'notes', 500);
+    }
+
+    function isClaimingOwnInvitation(data) {
+      return ('email' in request.auth.token) &&
+        request.auth.token.email is string &&
+        ('inviteId' in data) &&
+        isValidId(data.inviteId) &&
+        exists(/databases/$(database)/documents/userInvitations/$(data.inviteId)) &&
+        get(/databases/$(database)/documents/userInvitations/$(data.inviteId)).data.prodiId == 'd3-pengawasan-epidemiologi' &&
+        get(/databases/$(database)/documents/userInvitations/$(data.inviteId)).data.status == 'pending' &&
+        get(/databases/$(database)/documents/userInvitations/$(data.inviteId)).data.email == request.auth.token.email.lower() &&
+        data.role == get(/databases/$(database)/documents/userInvitations/$(data.inviteId)).data.role &&
+        data.status == 'active' &&
+        data.assignedModules.size() == 0 &&
+        getAfter(/databases/$(database)/documents/userInvitations/$(data.inviteId)).data.status == 'claimed' &&
+        getAfter(/databases/$(database)/documents/userInvitations/$(data.inviteId)).data.claimedUid == request.auth.uid;
+    }
+
+    function isValidUserAssignment(data, docId) {
+      return data.keys().hasAll(['id', 'prodiId', 'userId', 'userName', 'moduleKey', 'scopeLabel', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'prodiId', 'userId', 'userName', 'moduleKey', 'scopeLabel', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        isValidBoundedProdiBase(data, docId) &&
+        isValidId(data.userId) &&
+        isReqStr(data, 'userName', 120) &&
+        isReqStr(data, 'moduleKey', 64) &&
+        isReqStr(data, 'scopeLabel', 160);
+    }
+
+    function isValidStudyProgramProfile(data, profileId) {
+      return profileId == 'd3-pengawasan-epidemiologi' &&
+        data.keys().hasAll(['id', 'prodiId', 'institutionName', 'programName', 'degreeLevel', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly([
+          'id', 'prodiId', 'institutionName', 'programName', 'degreeLevel',
+          'vision', 'mission', 'objectives', 'targets', 'strategies', 'graduateProfile',
+          'accreditation', 'accreditationValidUntil', 'kaprodiName', 'sekprodiName',
+          'address', 'email', 'phone', 'establishedYear', 'activeAcademicYear', 'reportingPeriod',
+          'createdAt', 'updatedAt', 'createdBy', 'updatedBy'
+        ]) &&
+        isValidBoundedProdiBase(data, 'd3-pengawasan-epidemiologi') &&
+        isReqStr(data, 'institutionName', 160) &&
+        isReqStr(data, 'programName', 160) &&
+        isReqStr(data, 'degreeLevel', 64) &&
+        isOptStr(data, 'vision', 4000) &&
+        isOptStr(data, 'mission', 6000) &&
+        isOptStr(data, 'objectives', 4000) &&
+        isOptStr(data, 'targets', 4000) &&
+        isOptStr(data, 'strategies', 4000) &&
+        isOptStr(data, 'graduateProfile', 4000) &&
+        isOptStr(data, 'accreditation', 120) &&
+        isOptStr(data, 'accreditationValidUntil', 40) &&
+        isOptStr(data, 'kaprodiName', 120) &&
+        isOptStr(data, 'sekprodiName', 120) &&
+        isOptStr(data, 'address', 500) &&
+        isOptStr(data, 'email', 160) &&
+        isOptStr(data, 'phone', 40) &&
+        isOptStr(data, 'establishedYear', 16) &&
+        isOptStr(data, 'activeAcademicYear', 32) &&
+        isOptStr(data, 'reportingPeriod', 64);
+    }
+
+    function isValidProgramWork(data, docId) {
+      return data.keys().hasAll(['id', 'prodiId', 'code', 'name', 'year', 'semester', 'category', 'pic', 'status', 'progress', 'budget', 'realization', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly([
+          'id', 'prodiId', 'code', 'name', 'year', 'semester', 'category',
+          'objective', 'targetAudience', 'successIndicator', 'targetValue', 'pic',
+          'teamMembers', 'startDate', 'endDate', 'budget', 'realization', 'progress',
+          'status', 'priority', 'obstacles', 'followUp', 'evidenceDocId', 'evidenceUrl',
+          'createdAt', 'updatedAt', 'createdBy', 'updatedBy'
+        ]) &&
+        isValidBoundedProdiBase(data, docId) &&
+        isReqStr(data, 'code', 40) && data.code.size() >= 1 &&
+        isReqStr(data, 'name', 240) && data.name.size() >= 1 &&
+        data.year is number && data.year >= 2000 && data.year <= 2100 &&
+        data.semester in ['Ganjil', 'Genap', 'Tahunan'] &&
+        isReqStr(data, 'category', 80) &&
+        isReqStr(data, 'pic', 120) &&
+        data.status in ['Belum dimulai', 'Berjalan', 'Selesai', 'Tertunda', 'Dibatalkan'] &&
+        data.progress is number && data.progress >= 0 && data.progress <= 100 &&
+        data.budget is number && data.budget >= 0 &&
+        data.realization is number && data.realization >= 0 &&
+        (!('teamMembers' in data) || isValidSmallStringList(data.teamMembers, 25)) &&
+        isOptStr(data, 'objective', 1000) &&
+        isOptStr(data, 'targetAudience', 500) &&
+        isOptStr(data, 'successIndicator', 500) &&
+        isOptStr(data, 'targetValue', 200) &&
+        isOptStr(data, 'startDate', 32) &&
+        isOptStr(data, 'endDate', 32) &&
+        (!('priority' in data) || data.priority is bool) &&
+        isOptStr(data, 'obstacles', 2000) &&
+        isOptStr(data, 'followUp', 2000) &&
+        isOptStr(data, 'evidenceDocId', 128) &&
+        isOptStr(data, 'evidenceUrl', 512);
+    }
+
+    function isValidProgramSubActivity(data, docId) {
+      return data.keys().hasAll(['id', 'prodiId', 'programWorkId', 'title', 'pic', 'status', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'prodiId', 'programWorkId', 'title', 'pic', 'dueDate', 'status', 'notes', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        isValidBoundedProdiBase(data, docId) &&
+        isValidId(data.programWorkId) &&
+        isReqStr(data, 'title', 240) && data.title.size() >= 1 &&
+        isReqStr(data, 'pic', 120) &&
+        data.status in ['Belum dimulai', 'Berjalan', 'Selesai', 'Tertunda'] &&
+        isOptStr(data, 'dueDate', 32) &&
+        isOptStr(data, 'notes', 1000);
+    }
+
+    function isValidPerformanceIndicator(data, docId) {
+      return data.keys().hasAll(['id', 'prodiId', 'code', 'name', 'category', 'polarity', 'periodType', 'year', 'annualTarget', 'hasRealizationData', 'unit', 'pic', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly([
+          'id', 'prodiId', 'code', 'name', 'operationalDefinition', 'category', 'polarity',
+          'periodType', 'year', 'annualTarget', 'quarterlyTarget', 'realization',
+          'hasRealizationData', 'unit', 'pic', 'dataSource', 'evidenceDocId', 'evidenceUrl',
+          'evaluation', 'followUp', 'followUpCompleted', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy'
+        ]) &&
+        isValidBoundedProdiBase(data, docId) &&
+        isReqStr(data, 'code', 40) && data.code.size() >= 1 &&
+        isReqStr(data, 'name', 240) && data.name.size() >= 1 &&
+        isReqStr(data, 'category', 80) &&
+        data.polarity in ['positif', 'negatif'] &&
+        data.periodType in ['Bulanan', 'Triwulanan', 'Semesteran', 'Tahunan'] &&
+        data.year is number && data.year >= 2000 && data.year <= 2100 &&
+        data.annualTarget is number &&
+        data.hasRealizationData is bool &&
+        isReqStr(data, 'unit', 40) &&
+        isReqStr(data, 'pic', 120) &&
+        isOptStr(data, 'operationalDefinition', 2000) &&
+        isOptNum(data, 'quarterlyTarget') &&
+        isOptNum(data, 'realization') &&
+        isOptStr(data, 'dataSource', 240) &&
+        isOptStr(data, 'evidenceDocId', 128) &&
+        isOptStr(data, 'evidenceUrl', 512) &&
+        isOptStr(data, 'evaluation', 2000) &&
+        isOptStr(data, 'followUp', 2000) &&
+        (!('followUpCompleted' in data) || data.followUpCompleted is bool);
+    }
+
+    function isValidAgenda(data, docId) {
+      return data.keys().hasAll(['id', 'prodiId', 'title', 'category', 'date', 'time', 'pic', 'status', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly([
+          'id', 'prodiId', 'title', 'category', 'date', 'time', 'location',
+          'pic', 'participants', 'description', 'status', 'programWorkId', 'attachmentUrl',
+          'createdAt', 'updatedAt', 'createdBy', 'updatedBy'
+        ]) &&
+        isValidBoundedProdiBase(data, docId) &&
+        isReqStr(data, 'title', 240) && data.title.size() >= 1 &&
+        isReqStr(data, 'category', 80) &&
+        isReqStr(data, 'date', 32) &&
+        isReqStr(data, 'time', 32) &&
+        isReqStr(data, 'pic', 120) &&
+        data.status in ['Terjadwal', 'Berlangsung', 'Selesai', 'Dibatalkan'] &&
+        isOptStr(data, 'location', 200) &&
+        isOptStr(data, 'participants', 500) &&
+        isOptStr(data, 'description', 2000) &&
+        isOptStr(data, 'programWorkId', 128) &&
+        isOptStr(data, 'attachmentUrl', 512);
+    }
+
+    function isValidNotification(data, docId) {
+      return data.keys().hasAll(['id', 'prodiId', 'targetUid', 'title', 'message', 'module', 'isRead', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'prodiId', 'targetUid', 'title', 'message', 'module', 'isRead', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        isValidBoundedProdiBase(data, docId) &&
+        isValidId(data.targetUid) &&
+        isReqStr(data, 'title', 200) &&
+        isReqStr(data, 'message', 500) &&
+        isReqStr(data, 'module', 64) &&
+        data.isRead is bool;
+    }
+
+    function isValidActivityLog(data, docId) {
+      return data.keys().hasAll(['id', 'prodiId', 'actorUid', 'actorName', 'action', 'collectionName', 'targetId', 'summary', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'prodiId', 'actorUid', 'actorName', 'action', 'collectionName', 'targetId', 'summary', 'createdAt']) &&
+        data.id == docId &&
+        isProdiDoc(data) &&
+        data.actorUid == request.auth.uid &&
+        isReqStr(data, 'actorName', 120) &&
+        isReqStr(data, 'action', 64) &&
+        isReqStr(data, 'collectionName', 64) &&
+        isReqStr(data, 'targetId', 128) &&
+        isReqStr(data, 'summary', 500) &&
+        data.createdAt == request.time;
+    }
+
+    function isValidCurriculum(data, docId) {
+      return isValidBoundedProdiBase(data, docId) &&
+        data.keys().hasAll(['id', 'prodiId', 'name', 'year', 'status', 'totalCredits', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'prodiId', 'name', 'year', 'status', 'totalCredits', 'graduateProfile', 'notes', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        isReqStr(data, 'name', 200) &&
+        isReqStr(data, 'year', 32) &&
+        data.status in ['Aktif', 'Arsip', 'Draft'] &&
+        data.totalCredits is number &&
+        isOptStr(data, 'graduateProfile', 2000) &&
+        isOptStr(data, 'notes', 2000);
+    }
+
+    function isValidCourse(data, docId) {
+      return isValidBoundedProdiBase(data, docId) &&
+        data.keys().hasAll(['id', 'prodiId', 'curriculumId', 'code', 'name', 'credits', 'semester', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'prodiId', 'curriculumId', 'code', 'name', 'credits', 'theoryCredits', 'practiceCredits', 'semester', 'lecturerName', 'cplCodes', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        isReqStr(data, 'curriculumId', 128) &&
+        isReqStr(data, 'code', 40) &&
+        isReqStr(data, 'name', 200) &&
+        data.credits is number &&
+        data.semester is number &&
+        isOptNum(data, 'theoryCredits') &&
+        isOptNum(data, 'practiceCredits') &&
+        isOptStr(data, 'lecturerName', 160) &&
+        (!('cplCodes' in data) || isValidSmallStringList(data.cplCodes, 20));
+    }
+
+    function isValidCpl(data, docId) {
+      return isValidBoundedProdiBase(data, docId) &&
+        data.keys().hasAll(['id', 'prodiId', 'code', 'category', 'description', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'prodiId', 'code', 'category', 'description', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        isReqStr(data, 'code', 32) &&
+        isReqStr(data, 'category', 64) &&
+        isReqStr(data, 'description', 2000);
+    }
+
+    function isValidCpmk(data, docId) {
+      return isValidBoundedProdiBase(data, docId) &&
+        data.keys().hasAll(['id', 'prodiId', 'courseCode', 'cplCode', 'code', 'description', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'prodiId', 'courseCode', 'cplCode', 'code', 'description', 'subCpmk', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        isReqStr(data, 'courseCode', 40) &&
+        isReqStr(data, 'cplCode', 32) &&
+        isReqStr(data, 'code', 40) &&
+        isReqStr(data, 'description', 2000) &&
+        isOptStr(data, 'subCpmk', 2000);
+    }
+
+    function isValidRps(data, docId) {
+      return isValidBoundedProdiBase(data, docId) &&
+        data.keys().hasAll(['id', 'prodiId', 'courseCode', 'courseName', 'credits', 'semester', 'lecturer', 'status', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'prodiId', 'courseCode', 'courseName', 'credits', 'semester', 'lecturer', 'cpl', 'cpmk', 'learningMethod', 'materials', 'assessment', 'references', 'fileUrl', 'status', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        isReqStr(data, 'courseCode', 40) &&
+        isReqStr(data, 'courseName', 200) &&
+        data.credits is number &&
+        data.semester is number &&
+        isReqStr(data, 'lecturer', 120) &&
+        data.status in ['Belum tersedia', 'Draft', 'Menunggu Verifikasi', 'Perlu Revisi', 'Disetujui', 'Berlaku'] &&
+        isOptStr(data, 'cpl', 1000) &&
+        isOptStr(data, 'cpmk', 1500) &&
+        isOptStr(data, 'learningMethod', 1000) &&
+        isOptStr(data, 'materials', 2000) &&
+        isOptStr(data, 'assessment', 1500) &&
+        isOptStr(data, 'references', 2000) &&
+        isOptStr(data, 'fileUrl', 512);
+    }
+
+    function isValidAcademicCalendar(data, docId) {
+      return isValidBoundedProdiBase(data, docId) &&
+        data.keys().hasAll(['id', 'prodiId', 'academicYear', 'semester', 'activityType', 'title', 'startDate', 'endDate', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'prodiId', 'academicYear', 'semester', 'activityType', 'title', 'startDate', 'endDate', 'notes', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        isReqStr(data, 'academicYear', 32) &&
+        isReqStr(data, 'semester', 32) &&
+        isReqStr(data, 'activityType', 80) &&
+        isReqStr(data, 'title', 200) &&
+        isReqStr(data, 'startDate', 32) &&
+        isReqStr(data, 'endDate', 32) &&
+        isOptStr(data, 'notes', 1000);
+    }
+
+    function isValidPbl(data, docId) {
+      return isValidBoundedProdiBase(data, docId) &&
+        data.keys().hasAll(['id', 'prodiId', 'theme', 'courseName', 'semester', 'scheduleDate', 'facilitator', 'status', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'prodiId', 'theme', 'caseTitle', 'learningObjective', 'courseName', 'semester', 'scheduleDate', 'facilitator', 'studentGroup', 'participantsCount', 'resultSummary', 'evaluation', 'obstacles', 'documentationUrl', 'status', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        isReqStr(data, 'theme', 240) &&
+        isOptStr(data, 'caseTitle', 240) &&
+        isOptStr(data, 'learningObjective', 2000) &&
+        isReqStr(data, 'courseName', 200) &&
+        data.semester is number &&
+        isReqStr(data, 'scheduleDate', 32) &&
+        isReqStr(data, 'facilitator', 120) &&
+        isOptStr(data, 'studentGroup', 120) &&
+        isOptNum(data, 'participantsCount') &&
+        isOptStr(data, 'resultSummary', 2000) &&
+        isOptStr(data, 'evaluation', 2000) &&
+        isOptStr(data, 'obstacles', 1500) &&
+        isOptStr(data, 'documentationUrl', 512) &&
+        isReqStr(data, 'status', 64);
+    }
+
+    function isValidLectureMonitoring(data, docId) {
+      return isValidBoundedProdiBase(data, docId) &&
+        data.keys().hasAll(['id', 'prodiId', 'courseName', 'lecturerName', 'plannedMeetings', 'completedMeetings', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'prodiId', 'courseName', 'lecturerName', 'semester', 'plannedMeetings', 'completedMeetings', 'topicSummary', 'obstacles', 'evaluation', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        isReqStr(data, 'courseName', 200) &&
+        isReqStr(data, 'lecturerName', 120) &&
+        isOptNum(data, 'semester') &&
+        data.plannedMeetings is number &&
+        data.completedMeetings is number &&
+        isOptStr(data, 'topicSummary', 2000) &&
+        isOptStr(data, 'obstacles', 1500) &&
+        isOptStr(data, 'evaluation', 1500);
+    }
+
+    function isValidAcademicEvaluation(data, docId) {
+      return isValidBoundedProdiBase(data, docId) &&
+        data.keys().hasAll(['id', 'prodiId', 'aspect', 'period', 'resultSummary', 'pic', 'status', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'prodiId', 'aspect', 'period', 'resultSummary', 'recommendation', 'pic', 'followUp', 'status', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        isReqStr(data, 'aspect', 120) &&
+        isReqStr(data, 'period', 64) &&
+        isReqStr(data, 'resultSummary', 2000) &&
+        isOptStr(data, 'recommendation', 2000) &&
+        isReqStr(data, 'pic', 120) &&
+        isOptStr(data, 'followUp', 2000) &&
+        isReqStr(data, 'status', 64);
+    }
+
+    function isValidPartner(data, docId) {
+      return isValidBoundedProdiBase(data, docId) &&
+        data.keys().hasAll(['id', 'prodiId', 'name', 'category', 'cooperationField', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'prodiId', 'name', 'category', 'address', 'contactPerson', 'contactRole', 'email', 'phone', 'cooperationField', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        isReqStr(data, 'name', 200) &&
+        isReqStr(data, 'category', 80) &&
+        isOptStr(data, 'address', 500) &&
+        isOptStr(data, 'contactPerson', 120) &&
+        isOptStr(data, 'contactRole', 120) &&
+        isOptStr(data, 'email', 160) &&
+        isOptStr(data, 'phone', 40) &&
+        isReqStr(data, 'cooperationField', 240);
+    }
+
+    function isValidCooperationDoc(data, docId) {
+      return isValidBoundedProdiBase(data, docId) &&
+        data.keys().hasAll(['id', 'prodiId', 'docNumber', 'docType', 'partnerId', 'partnerName', 'signedDate', 'validUntil', 'status', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'prodiId', 'docNumber', 'docType', 'partnerId', 'partnerName', 'parentMouId', 'scope', 'signedDate', 'validUntil', 'pic', 'fileUrl', 'status', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        isReqStr(data, 'docNumber', 100) &&
+        data.docType in ['MoU', 'MoA', 'IA'] &&
+        isReqStr(data, 'partnerId', 128) &&
+        isReqStr(data, 'partnerName', 200) &&
+        isOptStr(data, 'parentMouId', 128) &&
+        isOptStr(data, 'scope', 1000) &&
+        isReqStr(data, 'signedDate', 32) &&
+        isReqStr(data, 'validUntil', 32) &&
+        isOptStr(data, 'pic', 120) &&
+        isOptStr(data, 'fileUrl', 512) &&
+        data.status in ['Aktif', 'Akan Berakhir', 'Berakhir', 'Draft'];
+    }
+
+    function isValidCooperationImpl(data, docId) {
+      return isValidBoundedProdiBase(data, docId) &&
+        data.keys().hasAll(['id', 'prodiId', 'activityName', 'activityType', 'partnerName', 'date', 'pic', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'prodiId', 'activityName', 'activityType', 'partnerName', 'cooperationDocId', 'date', 'participants', 'pic', 'result', 'benefits', 'obstacles', 'documentationUrl', 'followUp', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        isReqStr(data, 'activityName', 240) &&
+        isReqStr(data, 'activityType', 80) &&
+        isReqStr(data, 'partnerName', 200) &&
+        isOptStr(data, 'cooperationDocId', 128) &&
+        isReqStr(data, 'date', 32) &&
+        isOptStr(data, 'participants', 300) &&
+        isReqStr(data, 'pic', 120) &&
+        isOptStr(data, 'result', 2000) &&
+        isOptStr(data, 'benefits', 2000) &&
+        isOptStr(data, 'obstacles', 1500) &&
+        isOptStr(data, 'documentationUrl', 512) &&
+        isOptStr(data, 'followUp', 1500);
+    }
+
+    function isValidCooperationReport(data, docId) {
+      return isValidBoundedProdiBase(data, docId) &&
+        data.keys().hasAll(['id', 'prodiId', 'title', 'partnerName', 'period', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'prodiId', 'title', 'implementationId', 'partnerName', 'period', 'legalBasis', 'purpose', 'locationTime', 'partiesInvolved', 'activityForm', 'narrative', 'achievements', 'benefits', 'obstacles', 'evaluation', 'followUp', 'conclusion', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        isReqStr(data, 'title', 240) &&
+        isOptStr(data, 'implementationId', 128) &&
+        isReqStr(data, 'partnerName', 200) &&
+        isReqStr(data, 'period', 64) &&
+        isOptStr(data, 'legalBasis', 1000) &&
+        isOptStr(data, 'purpose', 1000) &&
+        isOptStr(data, 'locationTime', 300) &&
+        isOptStr(data, 'partiesInvolved', 500) &&
+        isOptStr(data, 'activityForm', 300) &&
+        isOptStr(data, 'narrative', 4000) &&
+        isOptStr(data, 'achievements', 2000) &&
+        isOptStr(data, 'benefits', 2000) &&
+        isOptStr(data, 'obstacles', 1500) &&
+        isOptStr(data, 'evaluation', 2000) &&
+        isOptStr(data, 'followUp', 1500) &&
+        isOptStr(data, 'conclusion', 2000);
+    }
+
+    function isValidSatisfactionSurvey(data, docId) {
+      return isValidBoundedProdiBase(data, docId) &&
+        data.keys().hasAll(['id', 'prodiId', 'title', 'year', 'likertScaleMax', 'isActive', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'prodiId', 'title', 'year', 'likertScaleMax', 'isActive', 'description', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        isReqStr(data, 'title', 200) &&
+        data.year is number &&
+        data.likertScaleMax is number &&
+        data.isActive is bool &&
+        isOptStr(data, 'description', 1000);
+    }
+
+    function isValidSurveyResponse(data, docId) {
+      return isValidBoundedProdiBase(data, docId) &&
+        data.keys().hasAll(['id', 'prodiId', 'surveyId', 'respondentName', 'partnerName', 'scores', 'averageScore', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'prodiId', 'surveyId', 'respondentName', 'partnerName', 'scores', 'averageScore', 'feedback', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        isValidId(data.surveyId) &&
+        isReqStr(data, 'respondentName', 120) &&
+        isReqStr(data, 'partnerName', 200) &&
+        data.scores is map && data.scores.keys().size() <= 15 &&
+        data.averageScore is number &&
+        isOptStr(data, 'feedback', 2000);
+    }
+
+    function isValidCooperationEval(data, docId) {
+      return isValidBoundedProdiBase(data, docId) &&
+        data.keys().hasAll(['id', 'prodiId', 'partnerName', 'effectiveness', 'renewalStatus', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'prodiId', 'partnerName', 'effectiveness', 'benefits', 'issues', 'surveyScore', 'recommendation', 'renewalStatus', 'followUp', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        isReqStr(data, 'partnerName', 200) &&
+        isReqStr(data, 'effectiveness', 80) &&
+        isOptStr(data, 'benefits', 1500) &&
+        isOptStr(data, 'issues', 1500) &&
+        isOptNum(data, 'surveyScore') &&
+        isOptStr(data, 'recommendation', 1500) &&
+        isReqStr(data, 'renewalStatus', 64) &&
+        isOptStr(data, 'followUp', 1500);
+    }
+
+    function isValidAccreditationCriterion(data, docId) {
+      return isValidBoundedProdiBase(data, docId) &&
+        data.keys().hasAll(['id', 'prodiId', 'criterionNumber', 'title', 'agency', 'instrumentVersion', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'prodiId', 'criterionNumber', 'title', 'agency', 'instrumentVersion', 'description', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.criterionNumber is number &&
+        isReqStr(data, 'title', 200) &&
+        isReqStr(data, 'agency', 120) &&
+        isReqStr(data, 'instrumentVersion', 64) &&
+        isOptStr(data, 'description', 1500);
+    }
+
+    function isValidAccreditationElement(data, docId) {
+      return isValidBoundedProdiBase(data, docId) &&
+        data.keys().hasAll(['id', 'prodiId', 'criterionNumber', 'elementName', 'indicator', 'pic', 'status', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'prodiId', 'criterionNumber', 'elementName', 'indicator', 'dataRequirement', 'pic', 'target', 'documentEvidence', 'documentUrl', 'linkedDocId', 'status', 'notes', 'followUp', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.criterionNumber is number &&
+        isReqStr(data, 'elementName', 240) &&
+        isReqStr(data, 'indicator', 1000) &&
+        isOptStr(data, 'dataRequirement', 1000) &&
+        isReqStr(data, 'pic', 120) &&
+        isOptStr(data, 'target', 200) &&
+        isOptStr(data, 'documentEvidence', 300) &&
+        isOptStr(data, 'documentUrl', 512) &&
+        isOptStr(data, 'linkedDocId', 128) &&
+        data.status in ['Belum Siap', 'Proses', 'Lengkap', 'Terverifikasi'] &&
+        isOptStr(data, 'notes', 1500) &&
+        isOptStr(data, 'followUp', 1500);
+    }
+
+    function isValidAccreditationDoc(data, docId) {
+      return isValidBoundedProdiBase(data, docId) &&
+        data.keys().hasAll(['id', 'prodiId', 'elementId', 'documentId', 'documentTitle', 'sourceModule', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'prodiId', 'elementId', 'documentId', 'documentTitle', 'sourceModule', 'fileUrl', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        isReqStr(data, 'elementId', 128) &&
+        isReqStr(data, 'documentId', 128) &&
+        isReqStr(data, 'documentTitle', 240) &&
+        isReqStr(data, 'sourceModule', 80) &&
+        isOptStr(data, 'fileUrl', 512);
+    }
+
+    function isValidQualityStandard(data, docId) {
+      return isValidBoundedProdiBase(data, docId) &&
+        data.keys().hasAll(['id', 'prodiId', 'code', 'title', 'ppeppStage', 'status', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'prodiId', 'code', 'title', 'ppeppStage', 'indicator', 'target', 'realization', 'pic', 'status', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        isReqStr(data, 'code', 40) &&
+        isReqStr(data, 'title', 240) &&
+        data.ppeppStage in ['Penetapan', 'Pelaksanaan', 'Evaluasi', 'Pengendalian', 'Peningkatan'] &&
+        isOptStr(data, 'indicator', 1000) &&
+        isOptStr(data, 'target', 200) &&
+        isOptStr(data, 'realization', 200) &&
+        isOptStr(data, 'pic', 120) &&
+        isReqStr(data, 'status', 64);
+    }
+
+    function isValidQualityAudit(data, docId) {
+      return isValidBoundedProdiBase(data, docId) &&
+        data.keys().hasAll(['id', 'prodiId', 'title', 'auditType', 'date', 'auditor', 'status', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'prodiId', 'title', 'auditType', 'date', 'auditor', 'scope', 'summary', 'status', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        isReqStr(data, 'title', 240) &&
+        isReqStr(data, 'auditType', 80) &&
+        isReqStr(data, 'date', 32) &&
+        isReqStr(data, 'auditor', 160) &&
+        isOptStr(data, 'scope', 500) &&
+        isOptStr(data, 'summary', 2000) &&
+        isReqStr(data, 'status', 64);
+    }
+
+    function isValidQualityFinding(data, docId) {
+      return isValidBoundedProdiBase(data, docId) &&
+        data.keys().hasAll(['id', 'prodiId', 'auditTitle', 'findingType', 'description', 'pic', 'status', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'prodiId', 'auditTitle', 'findingType', 'relatedModule', 'description', 'rootCause', 'correctivePlan', 'pic', 'dueDate', 'status', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        isReqStr(data, 'auditTitle', 240) &&
+        isReqStr(data, 'findingType', 80) &&
+        isOptStr(data, 'relatedModule', 80) &&
+        isReqStr(data, 'description', 2000) &&
+        isOptStr(data, 'rootCause', 1500) &&
+        isOptStr(data, 'correctivePlan', 1500) &&
+        isReqStr(data, 'pic', 120) &&
+        isOptStr(data, 'dueDate', 32) &&
+        isReqStr(data, 'status', 64);
+    }
+
+    function isValidFollowUp(data, docId) {
+      return isValidBoundedProdiBase(data, docId) &&
+        data.keys().hasAll(['id', 'prodiId', 'sourceModule', 'title', 'actionPlan', 'pic', 'status', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'prodiId', 'sourceModule', 'title', 'actionPlan', 'pic', 'dueDate', 'verificationNotes', 'status', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        isReqStr(data, 'sourceModule', 80) &&
+        isReqStr(data, 'title', 240) &&
+        isReqStr(data, 'actionPlan', 2000) &&
+        isReqStr(data, 'pic', 120) &&
+        isOptStr(data, 'dueDate', 32) &&
+        isOptStr(data, 'verificationNotes', 1500) &&
+        isReqStr(data, 'status', 64);
+    }
+
+    function isValidLecturer(data, docId) {
+      return isValidBoundedProdiBase(data, docId) &&
+        data.keys().hasAll(['id', 'prodiId', 'name', 'nidn', 'education', 'academicRank', 'expertise', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'prodiId', 'name', 'nidn', 'education', 'academicRank', 'expertise', 'coursesTaught', 'certification', 'researchCount', 'communityServiceCount', 'publicationCount', 'competencyTraining', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        isReqStr(data, 'name', 160) &&
+        isReqStr(data, 'nidn', 40) &&
+        isReqStr(data, 'education', 80) &&
+        isReqStr(data, 'academicRank', 80) &&
+        isReqStr(data, 'expertise', 200) &&
+        isOptStr(data, 'coursesTaught', 500) &&
+        isOptStr(data, 'certification', 300) &&
+        isOptNum(data, 'researchCount') &&
+        isOptNum(data, 'communityServiceCount') &&
+        isOptNum(data, 'publicationCount') &&
+        isOptStr(data, 'competencyTraining', 500);
+    }
+
+    function isValidStudentStatistic(data, docId) {
+      return isValidBoundedProdiBase(data, docId) &&
+        data.keys().hasAll(['id', 'prodiId', 'cohortYear', 'newStudents', 'activeStudents', 'onLeaveStudents', 'graduatedStudents', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'prodiId', 'cohortYear', 'newStudents', 'activeStudents', 'onLeaveStudents', 'graduatedStudents', 'onTimeGraduationCount', 'averageStudyYears', 'achievementsCount', 'notes', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        isReqStr(data, 'cohortYear', 20) &&
+        data.newStudents is number &&
+        data.activeStudents is number &&
+        data.onLeaveStudents is number &&
+        data.graduatedStudents is number &&
+        isOptNum(data, 'onTimeGraduationCount') &&
+        isOptNum(data, 'averageStudyYears') &&
+        isOptNum(data, 'achievementsCount') &&
+        isOptStr(data, 'notes', 1000);
+    }
+
+    function isValidBudget(data, docId) {
+      return isValidBoundedProdiBase(data, docId) &&
+        data.keys().hasAll(['id', 'prodiId', 'fiscalYear', 'activityName', 'fundingSource', 'ceilingAmount', 'realizationAmount', 'pic', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'prodiId', 'fiscalYear', 'programWorkId', 'programWorkName', 'activityName', 'fundingSource', 'ceilingAmount', 'realizationAmount', 'pic', 'notes', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.fiscalYear is number &&
+        isOptStr(data, 'programWorkId', 128) &&
+        isOptStr(data, 'programWorkName', 240) &&
+        isReqStr(data, 'activityName', 240) &&
+        isReqStr(data, 'fundingSource', 120) &&
+        data.ceilingAmount is number && data.ceilingAmount >= 0 &&
+        data.realizationAmount is number && data.realizationAmount >= 0 &&
+        isReqStr(data, 'pic', 120) &&
+        isOptStr(data, 'notes', 1000);
+    }
+
+    function isValidDocument(data, docId) {
+      return isValidBoundedProdiBase(data, docId) &&
+        data.keys().hasAll(['id', 'prodiId', 'title', 'category', 'fileName', 'fileUrl', 'storagePath', 'fileSize', 'mimeType', 'version', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'prodiId', 'title', 'category', 'classification', 'tags', 'linkedModules', 'description', 'fileName', 'fileUrl', 'storagePath', 'fileSize', 'mimeType', 'version', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        isReqStr(data, 'title', 240) &&
+        isReqStr(data, 'category', 80) &&
+        isOptStr(data, 'classification', 80) &&
+        (!('tags' in data) || isValidSmallStringList(data.tags, 15)) &&
+        (!('linkedModules' in data) || isValidSmallStringList(data.linkedModules, 15)) &&
+        isOptStr(data, 'description', 1500) &&
+        isReqStr(data, 'fileName', 240) &&
+        isReqStr(data, 'fileUrl', 1024) &&
+        isReqStr(data, 'storagePath', 512) &&
+        data.fileSize is number &&
+        isReqStr(data, 'mimeType', 120) &&
+        data.version is number;
+    }
+
+    function isValidReport(data, docId) {
+      return isValidBoundedProdiBase(data, docId) &&
+        data.keys().hasAll(['id', 'prodiId', 'reportType', 'title', 'period', 'status', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'prodiId', 'reportType', 'title', 'period', 'introduction', 'execution', 'achievements', 'evaluation', 'obstacles', 'followUp', 'conclusion', 'appendix', 'status', 'version', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        isReqStr(data, 'reportType', 100) &&
+        isReqStr(data, 'title', 240) &&
+        isReqStr(data, 'period', 64) &&
+        isOptStr(data, 'introduction', 4000) &&
+        isOptStr(data, 'execution', 6000) &&
+        isOptStr(data, 'achievements', 6000) &&
+        isOptStr(data, 'evaluation', 4000) &&
+        isOptStr(data, 'obstacles', 3000) &&
+        isOptStr(data, 'followUp', 3000) &&
+        isOptStr(data, 'conclusion', 3000) &&
+        isOptStr(data, 'appendix', 3000) &&
+        data.status in ['Draft', 'Final'] &&
+        isOptNum(data, 'version');
+    }
+
+    // 4. Collection Match Blocks (Exhaustive Coverage of Blueprint)
+
+    // --- Users & RBAC (PII Isolated) ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isVerified() && (request.auth.uid == userId || isAdminOrLeader());
+      allow list: if isAdminOrLeader() && existing().prodiId == 'd3-pengawasan-epidemiologi';
+      allow create: if isValidId(userId) && isVerified() && isValidUserAccount(incoming(), userId) && isValidAuditCreate(incoming()) && (
+        (isBootstrappedSuperAdmin() && request.auth.uid == userId && incoming().role == 'Super Admin' && incoming().status == 'active') ||
+        (request.auth.uid == userId && incoming().role == 'Dosen/Tim' && incoming().status == 'pending' && incoming().assignedModules.size() == 0) ||
+        (request.auth.uid == userId && isClaimingOwnInvitation(incoming())) ||
+        isSuperAdmin()
+      );
+      allow update: if isValidId(userId) && isVerified() && isValidUserAccount(incoming(), userId) && isValidAuditUpdate(incoming()) && (
+        (request.auth.uid == userId &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'nip', 'updatedAt', 'updatedBy']) &&
+          incoming().role == existing().role &&
+          incoming().status == existing().status &&
+          incoming().email == existing().email &&
+          incoming().uid == existing().uid &&
+          incoming().assignedModules == existing().assignedModules
+        ) ||
+        (request.auth.uid == userId &&
+          existing().status == 'pending' &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['role', 'status', 'inviteId', 'updatedAt', 'updatedBy']) &&
+          incoming().email == existing().email &&
+          incoming().uid == existing().uid &&
+          isClaimingOwnInvitation(incoming())
+        ) ||
+        (isSuperAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'nip', 'role', 'status', 'assignedModules', 'updatedAt', 'updatedBy']))
+      );
+      allow delete: if isValidId(userId) && isSuperAdmin() && userId != request.auth.uid;
+    }
+
+    match /userDirectory/{userId} {
+      allow get: if isValidId(userId) && isActiveStaff();
+      allow list: if isActiveStaff() && existing().prodiId == 'd3-pengawasan-epidemiologi';
+      allow create: if isValidId(userId) && isVerified() && isValidUserDirectory(incoming(), userId) && isValidAuditCreate(incoming()) && (
+        (isBootstrappedSuperAdmin() && request.auth.uid == userId && incoming().role == 'Super Admin' && incoming().status == 'active') ||
+        (request.auth.uid == userId && incoming().role == 'Dosen/Tim' && incoming().status == 'pending' && incoming().assignedModules.size() == 0) ||
+        (request.auth.uid == userId && isClaimingOwnInvitation(incoming())) ||
+        isSuperAdmin()
+      );
+      allow update: if isValidId(userId) && isVerified() && isValidUserDirectory(incoming(), userId) && isValidAuditUpdate(incoming()) && (
+        (request.auth.uid == userId &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt', 'updatedBy']) &&
+          incoming().role == existing().role &&
+          incoming().status == existing().status &&
+          incoming().assignedModules == existing().assignedModules
+        ) ||
+        (request.auth.uid == userId &&
+          existing().status == 'pending' &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['role', 'status', 'inviteId', 'updatedAt', 'updatedBy']) &&
+          incoming().uid == existing().uid &&
+          isClaimingOwnInvitation(incoming())
+        ) ||
+        (isSuperAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'status', 'assignedModules', 'updatedAt', 'updatedBy']))
+      );
+      allow delete: if isValidId(userId) && isSuperAdmin() && userId != request.auth.uid;
+    }
+
+    match /userInvitations/{inviteId} {
+      allow get: if isValidId(inviteId) && isVerified() && (
+        isAdminOrLeader() ||
+        resource == null ||
+        (('email' in request.auth.token) && request.auth.token.email is string && resource.data.email == request.auth.token.email.lower())
+      );
+      allow list: if isAdminOrLeader() && existing().prodiId == 'd3-pengawasan-epidemiologi';
+      allow create: if isValidId(inviteId) && isSuperAdmin() && isValidUserInvitation(incoming(), inviteId) && incoming().status == 'pending' && isValidAuditCreate(incoming());
+      allow update: if isValidId(inviteId) && isVerified() && isValidUserInvitation(incoming(), inviteId) && isValidAuditUpdate(incoming()) && (
+        (isSuperAdmin() &&
+          existing().status == 'pending' &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'notes', 'updatedAt', 'updatedBy']) &&
+          incoming().email == existing().email &&
+          incoming().status == existing().status
+        ) ||
+        (existing().status == 'pending' &&
+          ('email' in request.auth.token) &&
+          request.auth.token.email is string &&
+          existing().email == request.auth.token.email.lower() &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'claimedUid', 'updatedAt', 'updatedBy']) &&
+          incoming().status == 'claimed' &&
+          incoming().claimedUid == request.auth.uid &&
+          incoming().email == existing().email &&
+          incoming().displayName == existing().displayName &&
+          incoming().role == existing().role &&
+          existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active'
+        )
+      );
+      allow delete: if isValidId(inviteId) && isSuperAdmin();
+    }
+
+    match /userAssignments/{assignmentId} {
+      allow get: if isValidId(assignmentId) && isActiveStaff();
+      allow list: if isActiveStaff() && existing().prodiId == 'd3-pengawasan-epidemiologi';
+      allow create: if isValidId(assignmentId) && isAdminOrLeader() && isValidUserAssignment(incoming(), assignmentId) && isValidAuditCreate(incoming());
+      allow update: if isValidId(assignmentId) && isAdminOrLeader() && isValidUserAssignment(incoming(), assignmentId) && isValidAuditUpdate(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['userId', 'userName', 'moduleKey', 'scopeLabel', 'updatedAt', 'updatedBy']);
+      allow delete: if isValidId(assignmentId) && isAdminOrLeader();
+    }
+
+    // --- Study Program Profile ---
+    match /studyProgramProfile/{profileId} {
+      allow get: if isValidId(profileId) && isActiveStaff();
+      allow list: if isActiveStaff() && existing().prodiId == 'd3-pengawasan-epidemiologi';
+      allow create: if isValidId(profileId) && isAdminOrLeader() && isValidStudyProgramProfile(incoming(), profileId) && isValidAuditCreate(incoming());
+      allow update: if isValidId(profileId) && isAdminOrLeader() && isValidStudyProgramProfile(incoming(), profileId) && isValidAuditUpdate(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'vision', 'mission', 'objectives', 'targets', 'strategies', 'graduateProfile',
+          'accreditation', 'accreditationValidUntil', 'kaprodiName', 'sekprodiName',
+          'address', 'email', 'phone', 'establishedYear', 'activeAcademicYear', 'reportingPeriod',
+          'updatedAt', 'updatedBy'
+        ]);
+      allow delete: if false;
+    }
+
+    // --- Program Kerja ---
+    match /programWorks/{programId} {
+      allow get: if isValidId(programId) && isActiveStaff();
+      allow list: if isActiveStaff() && existing().prodiId == 'd3-pengawasan-epidemiologi';
+      allow create: if isValidId(programId) && canEditOperational() && isValidProgramWork(incoming(), programId) && isValidAuditCreate(incoming());
+      allow update: if isValidId(programId) && canEditOperational() && isValidProgramWork(incoming(), programId) && isValidAuditUpdate(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'code', 'name', 'year', 'semester', 'category', 'objective', 'targetAudience',
+          'successIndicator', 'targetValue', 'pic', 'teamMembers', 'startDate', 'endDate',
+          'budget', 'realization', 'progress', 'status', 'priority', 'obstacles', 'followUp',
+          'evidenceDocId', 'evidenceUrl', 'updatedAt', 'updatedBy'
+        ]);
+      allow delete: if isValidId(programId) && isAdminOrLeader();
+    }
+
+    match /programSubActivities/{subActivityId} {
+      allow get: if isValidId(subActivityId) && isActiveStaff();
+      allow list: if isActiveStaff() && existing().prodiId == 'd3-pengawasan-epidemiologi';
+      allow create: if isValidId(subActivityId) && canEditOperational() && isValidProgramSubActivity(incoming(), subActivityId) && isValidAuditCreate(incoming()) &&
+        exists(/databases/$(database)/documents/programWorks/$(incoming().programWorkId));
+      allow update: if isValidId(subActivityId) && canEditOperational() && isValidProgramSubActivity(incoming(), subActivityId) && isValidAuditUpdate(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'pic', 'dueDate', 'status', 'notes', 'updatedAt', 'updatedBy']);
+      allow delete: if isValidId(subActivityId) && isAdminOrLeader();
+    }
+
+    // --- Kinerja & Evaluasi ---
+    match /performanceIndicators/{indicatorId} {
+      allow get: if isValidId(indicatorId) && isActiveStaff();
+      allow list: if isActiveStaff() && existing().prodiId == 'd3-pengawasan-epidemiologi';
+      allow create: if isValidId(indicatorId) && canEditOperational() && isValidPerformanceIndicator(incoming(), indicatorId) && isValidAuditCreate(incoming());
+      allow update: if isValidId(indicatorId) && canEditOperational() && isValidPerformanceIndicator(incoming(), indicatorId) && isValidAuditUpdate(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'code', 'name', 'operationalDefinition', 'category', 'polarity', 'periodType',
+          'year', 'annualTarget', 'quarterlyTarget', 'realization', 'hasRealizationData',
+          'unit', 'pic', 'dataSource', 'evidenceDocId', 'evidenceUrl', 'evaluation',
+          'followUp', 'followUpCompleted', 'updatedAt', 'updatedBy'
+        ]);
+      allow delete: if isValidId(indicatorId) && isAdminOrLeader();
+    }
+
+    match /indicatorRealizations/{realizationId} {
+      allow get: if isValidId(realizationId) && isActiveStaff();
+      allow list: if isActiveStaff() && existing().prodiId == 'd3-pengawasan-epidemiologi';
+      allow create: if isValidId(realizationId) && canEditOperational() &&
+        incoming().keys().hasAll(['id', 'prodiId', 'indicatorId', 'periodLabel', 'value', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        incoming().keys().hasOnly(['id', 'prodiId', 'indicatorId', 'periodLabel', 'value', 'evidenceUrl', 'notes', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        isValidBoundedProdiBase(incoming(), realizationId) && isValidAuditCreate(incoming()) &&
+        isValidId(incoming().indicatorId) &&
+        isReqStr(incoming(), 'periodLabel', 64) &&
+        incoming().value is number &&
+        isOptStr(incoming(), 'evidenceUrl', 512) &&
+        isOptStr(incoming(), 'notes', 1000) &&
+        exists(/databases/$(database)/documents/performanceIndicators/$(incoming().indicatorId));
+      allow update: if isValidId(realizationId) && canEditOperational() &&
+        incoming().keys().hasAll(['id', 'prodiId', 'indicatorId', 'periodLabel', 'value', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        incoming().keys().hasOnly(['id', 'prodiId', 'indicatorId', 'periodLabel', 'value', 'evidenceUrl', 'notes', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        isValidBoundedProdiBase(incoming(), realizationId) && isValidAuditUpdate(incoming()) &&
+        isReqStr(incoming(), 'periodLabel', 64) &&
+        incoming().value is number &&
+        isOptStr(incoming(), 'evidenceUrl', 512) &&
+        isOptStr(incoming(), 'notes', 1000) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['periodLabel', 'value', 'evidenceUrl', 'notes', 'updatedAt', 'updatedBy']);
+      allow delete: if isValidId(realizationId) && isAdminOrLeader();
+    }
+
+    match /indicatorEvaluations/{evaluationId} {
+      allow get: if isValidId(evaluationId) && isActiveStaff();
+      allow list: if isActiveStaff() && existing().prodiId == 'd3-pengawasan-epidemiologi';
+      allow create: if isValidId(evaluationId) && canEditOperational() &&
+        incoming().keys().hasAll(['id', 'prodiId', 'indicatorId', 'periodLabel', 'findings', 'status', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        incoming().keys().hasOnly(['id', 'prodiId', 'indicatorId', 'periodLabel', 'findings', 'recommendation', 'status', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        isValidBoundedProdiBase(incoming(), evaluationId) && isValidAuditCreate(incoming()) &&
+        isValidId(incoming().indicatorId) &&
+        isReqStr(incoming(), 'periodLabel', 64) &&
+        isReqStr(incoming(), 'findings', 2000) &&
+        incoming().status in ['Terbuka', 'Dalam Proses', 'Selesai'] &&
+        isOptStr(incoming(), 'recommendation', 2000) &&
+        exists(/databases/$(database)/documents/performanceIndicators/$(incoming().indicatorId));
+      allow update: if isValidId(evaluationId) && canEditOperational() &&
+        incoming().keys().hasAll(['id', 'prodiId', 'indicatorId', 'periodLabel', 'findings', 'status', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        incoming().keys().hasOnly(['id', 'prodiId', 'indicatorId', 'periodLabel', 'findings', 'recommendation', 'status', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        isValidBoundedProdiBase(incoming(), evaluationId) && isValidAuditUpdate(incoming()) &&
+        isReqStr(incoming(), 'periodLabel', 64) &&
+        isReqStr(incoming(), 'findings', 2000) &&
+        incoming().status in ['Terbuka', 'Dalam Proses', 'Selesai'] &&
+        isOptStr(incoming(), 'recommendation', 2000) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['periodLabel', 'findings', 'recommendation', 'status', 'updatedAt', 'updatedBy']);
+      allow delete: if isValidId(evaluationId) && isAdminOrLeader();
+    }
+
+    // --- Agenda ---
+    match /agendas/{agendaId} {
+      allow get: if isValidId(agendaId) && isActiveStaff();
+      allow list: if isActiveStaff() && existing().prodiId == 'd3-pengawasan-epidemiologi';
+      allow create: if isValidId(agendaId) && canEditOperational() && isValidAgenda(incoming(), agendaId) && isValidAuditCreate(incoming());
+      allow update: if isValidId(agendaId) && canEditOperational() && isValidAgenda(incoming(), agendaId) && isValidAuditUpdate(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'category', 'date', 'time', 'location', 'pic', 'participants',
+          'description', 'status', 'programWorkId', 'attachmentUrl', 'updatedAt', 'updatedBy'
+        ]);
+      allow delete: if isValidId(agendaId) && isAdminOrLeader();
+    }
+
+    // --- Akademik ---
+    match /curricula/{docId} {
+      allow get: if isValidId(docId) && isActiveStaff();
+      allow list: if isActiveStaff() && existing().prodiId == 'd3-pengawasan-epidemiologi';
+      allow create: if isValidId(docId) && canEditOperational() && isValidCurriculum(incoming(), docId) && isValidAuditCreate(incoming());
+      allow update: if isValidId(docId) && canEditOperational() && isValidCurriculum(incoming(), docId) && isValidAuditUpdate(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'year', 'status', 'totalCredits', 'graduateProfile', 'notes', 'updatedAt', 'updatedBy']);
+      allow delete: if isValidId(docId) && isAdminOrLeader();
+    }
+
+    match /courses/{docId} {
+      allow get: if isValidId(docId) && isActiveStaff();
+      allow list: if isActiveStaff() && existing().prodiId == 'd3-pengawasan-epidemiologi';
+      allow create: if isValidId(docId) && canEditOperational() && isValidCourse(incoming(), docId) && isValidAuditCreate(incoming());
+      allow update: if isValidId(docId) && canEditOperational() && isValidCourse(incoming(), docId) && isValidAuditUpdate(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['curriculumId', 'code', 'name', 'credits', 'theoryCredits', 'practiceCredits', 'semester', 'lecturerName', 'cplCodes', 'updatedAt', 'updatedBy']);
+      allow delete: if isValidId(docId) && isAdminOrLeader();
+    }
+
+    match /cpl/{docId} {
+      allow get: if isValidId(docId) && isActiveStaff();
+      allow list: if isActiveStaff() && existing().prodiId == 'd3-pengawasan-epidemiologi';
+      allow create: if isValidId(docId) && canEditOperational() && isValidCpl(incoming(), docId) && isValidAuditCreate(incoming());
+      allow update: if isValidId(docId) && canEditOperational() && isValidCpl(incoming(), docId) && isValidAuditUpdate(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['code', 'category', 'description', 'updatedAt', 'updatedBy']);
+      allow delete: if isValidId(docId) && isAdminOrLeader();
+    }
+
+    match /cpmk/{docId} {
+      allow get: if isValidId(docId) && isActiveStaff();
+      allow list: if isActiveStaff() && existing().prodiId == 'd3-pengawasan-epidemiologi';
+      allow create: if isValidId(docId) && canEditOperational() && isValidCpmk(incoming(), docId) && isValidAuditCreate(incoming());
+      allow update: if isValidId(docId) && canEditOperational() && isValidCpmk(incoming(), docId) && isValidAuditUpdate(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['courseCode', 'cplCode', 'code', 'description', 'subCpmk', 'updatedAt', 'updatedBy']);
+      allow delete: if isValidId(docId) && isAdminOrLeader();
+    }
+
+    match /rps/{docId} {
+      allow get: if isValidId(docId) && isActiveStaff();
+      allow list: if isActiveStaff() && existing().prodiId == 'd3-pengawasan-epidemiologi';
+      allow create: if isValidId(docId) && canEditOperational() && isValidRps(incoming(), docId) && isValidAuditCreate(incoming());
+      allow update: if isValidId(docId) && canEditOperational() && isValidRps(incoming(), docId) && isValidAuditUpdate(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['courseCode', 'courseName', 'credits', 'semester', 'lecturer', 'cpl', 'cpmk', 'learningMethod', 'materials', 'assessment', 'references', 'fileUrl', 'status', 'updatedAt', 'updatedBy']);
+      allow delete: if isValidId(docId) && isAdminOrLeader();
+    }
+
+    match /academicCalendars/{docId} {
+      allow get: if isValidId(docId) && isActiveStaff();
+      allow list: if isActiveStaff() && existing().prodiId == 'd3-pengawasan-epidemiologi';
+      allow create: if isValidId(docId) && canEditOperational() && isValidAcademicCalendar(incoming(), docId) && isValidAuditCreate(incoming());
+      allow update: if isValidId(docId) && canEditOperational() && isValidAcademicCalendar(incoming(), docId) && isValidAuditUpdate(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['academicYear', 'semester', 'activityType', 'title', 'startDate', 'endDate', 'notes', 'updatedAt', 'updatedBy']);
+      allow delete: if isValidId(docId) && isAdminOrLeader();
+    }
+
+    match /pblActivities/{docId} {
+      allow get: if isValidId(docId) && isActiveStaff();
+      allow list: if isActiveStaff() && existing().prodiId == 'd3-pengawasan-epidemiologi';
+      allow create: if isValidId(docId) && canEditOperational() && isValidPbl(incoming(), docId) && isValidAuditCreate(incoming());
+      allow update: if isValidId(docId) && canEditOperational() && isValidPbl(incoming(), docId) && isValidAuditUpdate(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['theme', 'caseTitle', 'learningObjective', 'courseName', 'semester', 'scheduleDate', 'facilitator', 'studentGroup', 'participantsCount', 'resultSummary', 'evaluation', 'obstacles', 'documentationUrl', 'status', 'updatedAt', 'updatedBy']);
+      allow delete: if isValidId(docId) && isAdminOrLeader();
+    }
+
+    match /lectureMonitoring/{docId} {
+      allow get: if isValidId(docId) && isActiveStaff();
+      allow list: if isActiveStaff() && existing().prodiId == 'd3-pengawasan-epidemiologi';
+      allow create: if isValidId(docId) && canEditOperational() && isValidLectureMonitoring(incoming(), docId) && isValidAuditCreate(incoming());
+      allow update: if isValidId(docId) && canEditOperational() && isValidLectureMonitoring(incoming(), docId) && isValidAuditUpdate(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['courseName', 'lecturerName', 'semester', 'plannedMeetings', 'completedMeetings', 'topicSummary', 'obstacles', 'evaluation', 'updatedAt', 'updatedBy']);
+      allow delete: if isValidId(docId) && isAdminOrLeader();
+    }
+
+    match /academicEvaluations/{docId} {
+      allow get: if isValidId(docId) && isActiveStaff();
+      allow list: if isActiveStaff() && existing().prodiId == 'd3-pengawasan-epidemiologi';
+      allow create: if isValidId(docId) && canEditOperational() && isValidAcademicEvaluation(incoming(), docId) && isValidAuditCreate(incoming());
+      allow update: if isValidId(docId) && canEditOperational() && isValidAcademicEvaluation(incoming(), docId) && isValidAuditUpdate(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['aspect', 'period', 'resultSummary', 'recommendation', 'pic', 'followUp', 'status', 'updatedAt', 'updatedBy']);
+      allow delete: if isValidId(docId) && isAdminOrLeader();
+    }
+
+    // --- Kerja Sama ---
+    match /partners/{docId} {
+      allow get: if isValidId(docId) && isActiveStaff();
+      allow list: if isActiveStaff() && existing().prodiId == 'd3-pengawasan-epidemiologi';
+      allow create: if isValidId(docId) && canEditOperational() && isValidPartner(incoming(), docId) && isValidAuditCreate(incoming());
+      allow update: if isValidId(docId) && canEditOperational() && isValidPartner(incoming(), docId) && isValidAuditUpdate(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'address', 'contactPerson', 'contactRole', 'email', 'phone', 'cooperationField', 'updatedAt', 'updatedBy']);
+      allow delete: if isValidId(docId) && isAdminOrLeader();
+    }
+
+    match /cooperationDocuments/{docId} {
+      allow get: if isValidId(docId) && isActiveStaff();
+      allow list: if isActiveStaff() && existing().prodiId == 'd3-pengawasan-epidemiologi';
+      allow create: if isValidId(docId) && canEditOperational() && isValidCooperationDoc(incoming(), docId) && isValidAuditCreate(incoming());
+      allow update: if isValidId(docId) && canEditOperational() && isValidCooperationDoc(incoming(), docId) && isValidAuditUpdate(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['docNumber', 'docType', 'partnerId', 'partnerName', 'parentMouId', 'scope', 'signedDate', 'validUntil', 'pic', 'fileUrl', 'status', 'updatedAt', 'updatedBy']);
+      allow delete: if isValidId(docId) && isAdminOrLeader();
+    }
+
+    match /cooperationImplementations/{docId} {
+      allow get: if isValidId(docId) && isActiveStaff();
+      allow list: if isActiveStaff() && existing().prodiId == 'd3-pengawasan-epidemiologi';
+      allow create: if isValidId(docId) && canEditOperational() && isValidCooperationImpl(incoming(), docId) && isValidAuditCreate(incoming());
+      allow update: if isValidId(docId) && canEditOperational() && isValidCooperationImpl(incoming(), docId) && isValidAuditUpdate(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['activityName', 'activityType', 'partnerName', 'cooperationDocId', 'date', 'participants', 'pic', 'result', 'benefits', 'obstacles', 'documentationUrl', 'followUp', 'updatedAt', 'updatedBy']);
+      allow delete: if isValidId(docId) && isAdminOrLeader();
+    }
+
+    match /cooperationReports/{docId} {
+      allow get: if isValidId(docId) && isActiveStaff();
+      allow list: if isActiveStaff() && existing().prodiId == 'd3-pengawasan-epidemiologi';
+      allow create: if isValidId(docId) && canEditOperational() && isValidCooperationReport(incoming(), docId) && isValidAuditCreate(incoming());
+      allow update: if isValidId(docId) && canEditOperational() && isValidCooperationReport(incoming(), docId) && isValidAuditUpdate(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'implementationId', 'partnerName', 'period', 'legalBasis', 'purpose', 'locationTime', 'partiesInvolved', 'activityForm', 'narrative', 'achievements', 'benefits', 'obstacles', 'evaluation', 'followUp', 'conclusion', 'updatedAt', 'updatedBy']);
+      allow delete: if isValidId(docId) && isAdminOrLeader();
+    }
+
+    match /satisfactionSurveys/{docId} {
+      allow get: if isValidId(docId) && isActiveStaff();
+      allow list: if isActiveStaff() && existing().prodiId == 'd3-pengawasan-epidemiologi';
+      allow create: if isValidId(docId) && canEditOperational() && isValidSatisfactionSurvey(incoming(), docId) && isValidAuditCreate(incoming());
+      allow update: if isValidId(docId) && canEditOperational() && isValidSatisfactionSurvey(incoming(), docId) && isValidAuditUpdate(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'year', 'likertScaleMax', 'isActive', 'description', 'updatedAt', 'updatedBy']);
+      allow delete: if isValidId(docId) && isAdminOrLeader();
+    }
+
+    match /surveyResponses/{docId} {
+      allow get: if isValidId(docId) && isActiveStaff();
+      allow list: if isActiveStaff() && existing().prodiId == 'd3-pengawasan-epidemiologi';
+      allow create: if isValidId(docId) && isActiveStaff() && isValidSurveyResponse(incoming(), docId) && isValidAuditCreate(incoming()) &&
+        exists(/databases/$(database)/documents/satisfactionSurveys/$(incoming().surveyId));
+      allow update: if isValidId(docId) && isAdminOrLeader() && isValidSurveyResponse(incoming(), docId) && isValidAuditUpdate(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['respondentName', 'partnerName', 'scores', 'averageScore', 'feedback', 'updatedAt', 'updatedBy']);
+      allow delete: if isValidId(docId) && isAdminOrLeader();
+    }
+
+    match /cooperationEvaluations/{docId} {
+      allow get: if isValidId(docId) && isActiveStaff();
+      allow list: if isActiveStaff() && existing().prodiId == 'd3-pengawasan-epidemiologi';
+      allow create: if isValidId(docId) && canEditOperational() && isValidCooperationEval(incoming(), docId) && isValidAuditCreate(incoming());
+      allow update: if isValidId(docId) && canEditOperational() && isValidCooperationEval(incoming(), docId) && isValidAuditUpdate(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['partnerName', 'effectiveness', 'benefits', 'issues', 'surveyScore', 'recommendation', 'renewalStatus', 'followUp', 'updatedAt', 'updatedBy']);
+      allow delete: if isValidId(docId) && isAdminOrLeader();
+    }
+
+    // --- Akreditasi ---
+    match /accreditationCriteria/{docId} {
+      allow get: if isValidId(docId) && isActiveStaff();
+      allow list: if isActiveStaff() && existing().prodiId == 'd3-pengawasan-epidemiologi';
+      allow create: if isValidId(docId) && canEditOperational() && isValidAccreditationCriterion(incoming(), docId) && isValidAuditCreate(incoming());
+      allow update: if isValidId(docId) && canEditOperational() && isValidAccreditationCriterion(incoming(), docId) && isValidAuditUpdate(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['criterionNumber', 'title', 'agency', 'instrumentVersion', 'description', 'updatedAt', 'updatedBy']);
+      allow delete: if isValidId(docId) && isAdminOrLeader();
+    }
+
+    match /accreditationElements/{docId} {
+      allow get: if isValidId(docId) && isActiveStaff();
+      allow list: if isActiveStaff() && existing().prodiId == 'd3-pengawasan-epidemiologi';
+      allow create: if isValidId(docId) && canEditOperational() && isValidAccreditationElement(incoming(), docId) && isValidAuditCreate(incoming());
+      allow update: if isValidId(docId) && canEditOperational() && isValidAccreditationElement(incoming(), docId) && isValidAuditUpdate(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['criterionNumber', 'elementName', 'indicator', 'dataRequirement', 'pic', 'target', 'documentEvidence', 'documentUrl', 'linkedDocId', 'status', 'notes', 'followUp', 'updatedAt', 'updatedBy']);
+      allow delete: if isValidId(docId) && isAdminOrLeader();
+    }
+
+    match /accreditationDocuments/{docId} {
+      allow get: if isValidId(docId) && isActiveStaff();
+      allow list: if isActiveStaff() && existing().prodiId == 'd3-pengawasan-epidemiologi';
+      allow create: if isValidId(docId) && canEditOperational() && isValidAccreditationDoc(incoming(), docId) && isValidAuditCreate(incoming());
+      allow update: if isValidId(docId) && canEditOperational() && isValidAccreditationDoc(incoming(), docId) && isValidAuditUpdate(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['elementId', 'documentId', 'documentTitle', 'sourceModule', 'fileUrl', 'updatedAt', 'updatedBy']);
+      allow delete: if isValidId(docId) && isAdminOrLeader();
+    }
+
+    // --- Penjaminan Mutu (PPEPP) ---
+    match /qualityStandards/{docId} {
+      allow get: if isValidId(docId) && isActiveStaff();
+      allow list: if isActiveStaff() && existing().prodiId == 'd3-pengawasan-epidemiologi';
+      allow create: if isValidId(docId) && canEditOperational() && isValidQualityStandard(incoming(), docId) && isValidAuditCreate(incoming());
+      allow update: if isValidId(docId) && canEditOperational() && isValidQualityStandard(incoming(), docId) && isValidAuditUpdate(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['code', 'title', 'ppeppStage', 'indicator', 'target', 'realization', 'pic', 'status', 'updatedAt', 'updatedBy']);
+      allow delete: if isValidId(docId) && isAdminOrLeader();
+    }
+
+    match /qualityAudits/{docId} {
+      allow get: if isValidId(docId) && isActiveStaff();
+      allow list: if isActiveStaff() && existing().prodiId == 'd3-pengawasan-epidemiologi';
+      allow create: if isValidId(docId) && canEditOperational() && isValidQualityAudit(incoming(), docId) && isValidAuditCreate(incoming());
+      allow update: if isValidId(docId) && canEditOperational() && isValidQualityAudit(incoming(), docId) && isValidAuditUpdate(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'auditType', 'date', 'auditor', 'scope', 'summary', 'status', 'updatedAt', 'updatedBy']);
+      allow delete: if isValidId(docId) && isAdminOrLeader();
+    }
+
+    match /qualityFindings/{docId} {
+      allow get: if isValidId(docId) && isActiveStaff();
+      allow list: if isActiveStaff() && existing().prodiId == 'd3-pengawasan-epidemiologi';
+      allow create: if isValidId(docId) && canEditOperational() && isValidQualityFinding(incoming(), docId) && isValidAuditCreate(incoming());
+      allow update: if isValidId(docId) && canEditOperational() && isValidQualityFinding(incoming(), docId) && isValidAuditUpdate(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['auditTitle', 'findingType', 'relatedModule', 'description', 'rootCause', 'correctivePlan', 'pic', 'dueDate', 'status', 'updatedAt', 'updatedBy']);
+      allow delete: if isValidId(docId) && isAdminOrLeader();
+    }
+
+    match /followUps/{docId} {
+      allow get: if isValidId(docId) && isActiveStaff();
+      allow list: if isActiveStaff() && existing().prodiId == 'd3-pengawasan-epidemiologi';
+      allow create: if isValidId(docId) && canEditOperational() && isValidFollowUp(incoming(), docId) && isValidAuditCreate(incoming());
+      allow update: if isValidId(docId) && canEditOperational() && isValidFollowUp(incoming(), docId) && isValidAuditUpdate(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['sourceModule', 'title', 'actionPlan', 'pic', 'dueDate', 'verificationNotes', 'status', 'updatedAt', 'updatedBy']);
+      allow delete: if isValidId(docId) && isAdminOrLeader();
+    }
+
+    // --- Dosen & SDM ---
+    match /lecturers/{docId} {
+      allow get: if isValidId(docId) && isActiveStaff();
+      allow list: if isActiveStaff() && existing().prodiId == 'd3-pengawasan-epidemiologi';
+      allow create: if isValidId(docId) && canEditOperational() && isValidLecturer(incoming(), docId) && isValidAuditCreate(incoming());
+      allow update: if isValidId(docId) && canEditOperational() && isValidLecturer(incoming(), docId) && isValidAuditUpdate(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'nidn', 'education', 'academicRank', 'expertise', 'coursesTaught', 'certification', 'researchCount', 'communityServiceCount', 'publicationCount', 'competencyTraining', 'updatedAt', 'updatedBy']);
+      allow delete: if isValidId(docId) && isAdminOrLeader();
+    }
+
+    // --- Data Mahasiswa & Statistik Akademik ---
+    match /studentStatistics/{docId} {
+      allow get: if isValidId(docId) && isActiveStaff();
+      allow list: if isActiveStaff() && existing().prodiId == 'd3-pengawasan-epidemiologi';
+      allow create: if isValidId(docId) && canEditOperational() && isValidStudentStatistic(incoming(), docId) && isValidAuditCreate(incoming());
+      allow update: if isValidId(docId) && canEditOperational() && isValidStudentStatistic(incoming(), docId) && isValidAuditUpdate(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['cohortYear', 'newStudents', 'activeStudents', 'onLeaveStudents', 'graduatedStudents', 'onTimeGraduationCount', 'averageStudyYears', 'achievementsCount', 'notes', 'updatedAt', 'updatedBy']);
+      allow delete: if isValidId(docId) && isAdminOrLeader();
+    }
+
+    // --- Anggaran ---
+    match /budgets/{docId} {
+      allow get: if isValidId(docId) && isActiveStaff();
+      allow list: if isActiveStaff() && existing().prodiId == 'd3-pengawasan-epidemiologi';
+      allow create: if isValidId(docId) && canEditOperational() && isValidBudget(incoming(), docId) && isValidAuditCreate(incoming());
+      allow update: if isValidId(docId) && canEditOperational() && isValidBudget(incoming(), docId) && isValidAuditUpdate(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['fiscalYear', 'programWorkId', 'programWorkName', 'activityName', 'fundingSource', 'ceilingAmount', 'realizationAmount', 'pic', 'notes', 'updatedAt', 'updatedBy']);
+      allow delete: if isValidId(docId) && isAdminOrLeader();
+    }
+
+    // --- Dokumen & Arsip ---
+    match /documents/{docId} {
+      allow get: if isValidId(docId) && isActiveStaff();
+      allow list: if isActiveStaff() && existing().prodiId == 'd3-pengawasan-epidemiologi';
+      allow create: if isValidId(docId) && canEditOperational() && isValidDocument(incoming(), docId) && isValidAuditCreate(incoming());
+      allow update: if isValidId(docId) && canEditOperational() && isValidDocument(incoming(), docId) && isValidAuditUpdate(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'classification', 'tags', 'linkedModules', 'description', 'fileName', 'fileUrl', 'storagePath', 'fileSize', 'mimeType', 'version', 'updatedAt', 'updatedBy']);
+      allow delete: if isValidId(docId) && isAdminOrLeader();
+    }
+
+    // --- Laporan & Riwayat ---
+    match /reports/{docId} {
+      allow get: if isValidId(docId) && isActiveStaff();
+      allow list: if isActiveStaff() && existing().prodiId == 'd3-pengawasan-epidemiologi';
+      allow create: if isValidId(docId) && canEditOperational() && isValidReport(incoming(), docId) && isValidAuditCreate(incoming());
+      allow update: if isValidId(docId) && canEditOperational() && isValidReport(incoming(), docId) && isValidAuditUpdate(incoming()) &&
+        (existing().status != 'Final' || isAdminOrLeader()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['reportType', 'title', 'period', 'introduction', 'execution', 'achievements', 'evaluation', 'obstacles', 'followUp', 'conclusion', 'appendix', 'status', 'version', 'updatedAt', 'updatedBy']);
+      allow delete: if isValidId(docId) && isAdminOrLeader();
+    }
+
+    match /reportHistory/{docId} {
+      allow get: if isValidId(docId) && isActiveStaff();
+      allow list: if isActiveStaff() && existing().prodiId == 'd3-pengawasan-epidemiologi';
+      allow create: if isValidId(docId) && canEditOperational() && isValidBoundedProdiBase(incoming(), docId) && isValidAuditCreate(incoming()) &&
+        incoming().keys().hasAll(['id', 'prodiId', 'reportId', 'title', 'version', 'status', 'snapshotSummary', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        incoming().keys().hasOnly(['id', 'prodiId', 'reportId', 'title', 'version', 'status', 'snapshotSummary', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        isReqStr(incoming(), 'reportId', 128) &&
+        isReqStr(incoming(), 'title', 240) &&
+        incoming().version is number &&
+        isReqStr(incoming(), 'status', 32) &&
+        isReqStr(incoming(), 'snapshotSummary', 2000);
+      allow update: if false;
+      allow delete: if isValidId(docId) && isAdminOrLeader();
+    }
+
+    // --- Notifikasi, Audit Trail, & Pengaturan ---
+    match /notifications/{docId} {
+      allow get: if isValidId(docId) && isActiveStaff() && existing().targetUid == request.auth.uid;
+      allow list: if isActiveStaff() && existing().targetUid == request.auth.uid;
+      allow create: if isValidId(docId) && canEditOperational() && isValidNotification(incoming(), docId) && isValidAuditCreate(incoming());
+      allow update: if isValidId(docId) && isActiveStaff() && existing().targetUid == request.auth.uid &&
+        isValidNotification(incoming(), docId) && isValidAuditUpdate(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['isRead', 'updatedAt', 'updatedBy']);
+      allow delete: if isValidId(docId) && isActiveStaff() && existing().targetUid == request.auth.uid;
+    }
+
+    match /activityLogs/{docId} {
+      allow get: if isValidId(docId) && isActiveStaff();
+      allow list: if isActiveStaff() && existing().prodiId == 'd3-pengawasan-epidemiologi';
+      allow create: if isValidId(docId) && isActiveStaff() && isValidActivityLog(incoming(), docId);
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    match /systemSettings/{docId} {
+      allow get: if isValidId(docId) && isActiveStaff();
+      allow list: if isActiveStaff() && existing().prodiId == 'd3-pengawasan-epidemiologi';
+      allow create: if isValidId(docId) && isAdminOrLeader() && isValidBoundedProdiBase(incoming(), docId) && isValidAuditCreate(incoming()) &&
+        incoming().keys().hasAll(['id', 'prodiId', 'logoSize', 'activeAcademicYear', 'reportingPeriod', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        incoming().keys().hasOnly(['id', 'prodiId', 'logoSize', 'activeAcademicYear', 'reportingPeriod', 'welcomeNote', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        incoming().logoSize in ['small', 'medium', 'large'] &&
+        isReqStr(incoming(), 'activeAcademicYear', 32) &&
+        isReqStr(incoming(), 'reportingPeriod', 64) &&
+        isOptStr(incoming(), 'welcomeNote', 500);
+      allow update: if isValidId(docId) && isAdminOrLeader() && isValidBoundedProdiBase(incoming(), docId) && isValidAuditUpdate(incoming()) &&
+        incoming().keys().hasAll(['id', 'prodiId', 'logoSize', 'activeAcademicYear', 'reportingPeriod', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        incoming().keys().hasOnly(['id', 'prodiId', 'logoSize', 'activeAcademicYear', 'reportingPeriod', 'welcomeNote', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        incoming().logoSize in ['small', 'medium', 'large'] &&
+        isReqStr(incoming(), 'activeAcademicYear', 32) &&
+        isReqStr(incoming(), 'reportingPeriod', 64) &&
+        isOptStr(incoming(), 'welcomeNote', 500) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['logoSize', 'activeAcademicYear', 'reportingPeriod', 'welcomeNote', 'updatedAt', 'updatedBy']);
+      allow delete: if false;
+    }
+  }
+}

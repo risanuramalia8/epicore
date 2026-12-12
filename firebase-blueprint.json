@@ -1,0 +1,525 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Akun pengguna sistem dengan role RBAC dan informasi pribadi terisolasi.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "prodiId": { "type": "string", "enum": ["d3-pengawasan-epidemiologi"] },
+        "email": { "type": "string", "maxLength": 160 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "nip": { "type": "string", "maxLength": 40 },
+        "role": {
+          "type": "string",
+          "enum": [
+            "Super Admin",
+            "Admin Program Studi",
+            "Kaprodi",
+            "Sekretaris Prodi",
+            "Penanggung Jawab Modul/Indikator",
+            "Dosen/Tim",
+            "Reviewer/Pimpinan"
+          ]
+        },
+        "status": { "type": "string", "enum": ["active", "pending", "inactive"] },
+        "assignedModules": { "type": "array" },
+        "inviteId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["uid", "prodiId", "email", "displayName", "role", "status", "assignedModules", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "UserDirectoryEntry": {
+      "title": "UserDirectoryEntry",
+      "description": "Ringkasan direktori pengguna non-PII untuk penugasan PIC.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "prodiId": { "type": "string", "enum": ["d3-pengawasan-epidemiologi"] },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": {
+          "type": "string",
+          "enum": [
+            "Super Admin",
+            "Admin Program Studi",
+            "Kaprodi",
+            "Sekretaris Prodi",
+            "Penanggung Jawab Modul/Indikator",
+            "Dosen/Tim",
+            "Reviewer/Pimpinan"
+          ]
+        },
+        "status": { "type": "string", "enum": ["active", "pending", "inactive"] },
+        "assignedModules": { "type": "array" },
+        "inviteId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["uid", "prodiId", "displayName", "role", "status", "assignedModules", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "UserInvitation": {
+      "title": "UserInvitation",
+      "description": "Daftar pra-persetujuan email pengguna beserta peran RBAC sebelum login Google pertama.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "prodiId": { "type": "string", "enum": ["d3-pengawasan-epidemiologi"] },
+        "email": { "type": "string", "maxLength": 160 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": {
+          "type": "string",
+          "enum": [
+            "Super Admin",
+            "Admin Program Studi",
+            "Kaprodi",
+            "Sekretaris Prodi",
+            "Penanggung Jawab Modul/Indikator",
+            "Dosen/Tim",
+            "Reviewer/Pimpinan"
+          ]
+        },
+        "status": { "type": "string", "enum": ["pending", "claimed"] },
+        "claimedUid": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "prodiId", "email", "displayName", "role", "status", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "UserAssignment": {
+      "title": "UserAssignment",
+      "description": "Penugasan penanggung jawab modul atau indikator.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "prodiId": { "type": "string", "enum": ["d3-pengawasan-epidemiologi"] },
+        "userId": { "type": "string", "maxLength": 128 },
+        "userName": { "type": "string", "maxLength": 120 },
+        "moduleKey": { "type": "string", "maxLength": 64 },
+        "scopeLabel": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "prodiId", "userId", "userName", "moduleKey", "scopeLabel", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "StudyProgramProfile": {
+      "title": "StudyProgramProfile",
+      "description": "Profil resmi Program Studi D3 Pengawasan Epidemiologi Poltekkes Kemenkes Palembang.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "enum": ["d3-pengawasan-epidemiologi"] },
+        "prodiId": { "type": "string", "enum": ["d3-pengawasan-epidemiologi"] },
+        "institutionName": { "type": "string", "maxLength": 160 },
+        "programName": { "type": "string", "maxLength": 160 },
+        "degreeLevel": { "type": "string", "maxLength": 64 },
+        "vision": { "type": "string", "maxLength": 4000 },
+        "mission": { "type": "string", "maxLength": 6000 },
+        "objectives": { "type": "string", "maxLength": 4000 },
+        "targets": { "type": "string", "maxLength": 4000 },
+        "strategies": { "type": "string", "maxLength": 4000 },
+        "graduateProfile": { "type": "string", "maxLength": 4000 },
+        "accreditation": { "type": "string", "maxLength": 120 },
+        "accreditationValidUntil": { "type": "string", "maxLength": 40 },
+        "kaprodiName": { "type": "string", "maxLength": 120 },
+        "sekprodiName": { "type": "string", "maxLength": 120 },
+        "address": { "type": "string", "maxLength": 500 },
+        "email": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "establishedYear": { "type": "string", "maxLength": 16 },
+        "activeAcademicYear": { "type": "string", "maxLength": 32 },
+        "reportingPeriod": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "prodiId", "institutionName", "programName", "degreeLevel", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "ProgramWork": {
+      "title": "ProgramWork",
+      "description": "Program kerja Program Studi D3 Pengawasan Epidemiologi.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "prodiId": { "type": "string", "enum": ["d3-pengawasan-epidemiologi"] },
+        "code": { "type": "string", "maxLength": 40 },
+        "name": { "type": "string", "maxLength": 240 },
+        "year": { "type": "number" },
+        "semester": { "type": "string", "enum": ["Ganjil", "Genap", "Tahunan"] },
+        "category": { "type": "string", "maxLength": 80 },
+        "objective": { "type": "string", "maxLength": 1000 },
+        "targetAudience": { "type": "string", "maxLength": 500 },
+        "successIndicator": { "type": "string", "maxLength": 500 },
+        "targetValue": { "type": "string", "maxLength": 200 },
+        "pic": { "type": "string", "maxLength": 120 },
+        "teamMembers": { "type": "array" },
+        "startDate": { "type": "string", "maxLength": 32 },
+        "endDate": { "type": "string", "maxLength": 32 },
+        "budget": { "type": "number" },
+        "realization": { "type": "number" },
+        "progress": { "type": "number" },
+        "status": { "type": "string", "enum": ["Belum dimulai", "Berjalan", "Selesai", "Tertunda", "Dibatalkan"] },
+        "priority": { "type": "boolean" },
+        "obstacles": { "type": "string", "maxLength": 2000 },
+        "followUp": { "type": "string", "maxLength": 2000 },
+        "evidenceDocId": { "type": "string", "maxLength": 128 },
+        "evidenceUrl": { "type": "string", "maxLength": 512 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "prodiId", "code", "name", "year", "semester", "category", "pic", "status", "progress", "budget", "realization", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "ProgramSubActivity": {
+      "title": "ProgramSubActivity",
+      "description": "Subkegiatan dari program kerja.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "prodiId": { "type": "string", "enum": ["d3-pengawasan-epidemiologi"] },
+        "programWorkId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 240 },
+        "pic": { "type": "string", "maxLength": 120 },
+        "dueDate": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["Belum dimulai", "Berjalan", "Selesai", "Tertunda"] },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "prodiId", "programWorkId", "title", "pic", "status", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "PerformanceIndicator": {
+      "title": "PerformanceIndicator",
+      "description": "Indikator kinerja utama program studi.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "prodiId": { "type": "string", "enum": ["d3-pengawasan-epidemiologi"] },
+        "code": { "type": "string", "maxLength": 40 },
+        "name": { "type": "string", "maxLength": 240 },
+        "operationalDefinition": { "type": "string", "maxLength": 2000 },
+        "category": { "type": "string", "maxLength": 80 },
+        "polarity": { "type": "string", "enum": ["positif", "negatif"] },
+        "periodType": { "type": "string", "enum": ["Bulanan", "Triwulanan", "Semesteran", "Tahunan"] },
+        "year": { "type": "number" },
+        "annualTarget": { "type": "number" },
+        "quarterlyTarget": { "type": "number" },
+        "realization": { "type": "number" },
+        "hasRealizationData": { "type": "boolean" },
+        "unit": { "type": "string", "maxLength": 40 },
+        "pic": { "type": "string", "maxLength": 120 },
+        "dataSource": { "type": "string", "maxLength": 240 },
+        "evidenceDocId": { "type": "string", "maxLength": 128 },
+        "evidenceUrl": { "type": "string", "maxLength": 512 },
+        "evaluation": { "type": "string", "maxLength": 2000 },
+        "followUp": { "type": "string", "maxLength": 2000 },
+        "followUpCompleted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "prodiId", "code", "name", "category", "polarity", "periodType", "year", "annualTarget", "hasRealizationData", "unit", "pic", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "IndicatorRealization": {
+      "title": "IndicatorRealization",
+      "description": "Catatan realisasi berkala indikator kinerja.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "prodiId": { "type": "string", "enum": ["d3-pengawasan-epidemiologi"] },
+        "indicatorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "periodLabel": { "type": "string", "maxLength": 64 },
+        "value": { "type": "number" },
+        "evidenceUrl": { "type": "string", "maxLength": 512 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "prodiId", "indicatorId", "periodLabel", "value", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "IndicatorEvaluation": {
+      "title": "IndicatorEvaluation",
+      "description": "Evaluasi dan tindak lanjut indikator kinerja.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "prodiId": { "type": "string", "enum": ["d3-pengawasan-epidemiologi"] },
+        "indicatorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "periodLabel": { "type": "string", "maxLength": 64 },
+        "findings": { "type": "string", "maxLength": 2000 },
+        "recommendation": { "type": "string", "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["Terbuka", "Dalam Proses", "Selesai"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "prodiId", "indicatorId", "periodLabel", "findings", "status", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "AgendaItem": {
+      "title": "AgendaItem",
+      "description": "Agenda dan kegiatan program studi.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "prodiId": { "type": "string", "enum": ["d3-pengawasan-epidemiologi"] },
+        "title": { "type": "string", "maxLength": 240 },
+        "category": { "type": "string", "maxLength": 80 },
+        "date": { "type": "string", "maxLength": 32 },
+        "time": { "type": "string", "maxLength": 32 },
+        "location": { "type": "string", "maxLength": 200 },
+        "pic": { "type": "string", "maxLength": 120 },
+        "participants": { "type": "string", "maxLength": 500 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["Terjadwal", "Berlangsung", "Selesai", "Dibatalkan"] },
+        "programWorkId": { "type": "string", "maxLength": 128 },
+        "attachmentUrl": { "type": "string", "maxLength": 512 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "prodiId", "title", "category", "date", "time", "pic", "status", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "ProdiRecord": {
+      "title": "ProdiRecord",
+      "description": "Entitas terstruktur umum untuk modul akademik, kerja sama, akreditasi, penjaminan mutu, SDM, mahasiswa, anggaran, dokumen, dan laporan.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "prodiId": { "type": "string", "enum": ["d3-pengawasan-epidemiologi"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "prodiId", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "Notifikasi sistem untuk pengguna.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "prodiId": { "type": "string", "enum": ["d3-pengawasan-epidemiologi"] },
+        "targetUid": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 200 },
+        "message": { "type": "string", "maxLength": 500 },
+        "module": { "type": "string", "maxLength": 64 },
+        "isRead": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "prodiId", "targetUid", "title", "message", "module", "isRead", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Audit trail aktivitas pengguna pada sistem (append-only).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "prodiId": { "type": "string", "enum": ["d3-pengawasan-epidemiologi"] },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "action": { "type": "string", "maxLength": 64 },
+        "collectionName": { "type": "string", "maxLength": 64 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "prodiId", "actorUid", "actorName", "action", "collectionName", "targetId", "summary", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Data akun & peran RBAC pengguna."
+    },
+    "/userDirectory/{userId}": {
+      "schema": { "$ref": "#/entities/UserDirectoryEntry" },
+      "description": "Direktori staf non-PII untuk penugasan."
+    },
+    "/userAssignments/{assignmentId}": {
+      "schema": { "$ref": "#/entities/UserAssignment" },
+      "description": "Penugasan penanggung jawab modul/indikator."
+    },
+    "/userInvitations/{inviteId}": {
+      "schema": { "$ref": "#/entities/UserInvitation" },
+      "description": "Pra-persetujuan email pengguna sebelum login Google pertama."
+    },
+    "/studyProgramProfile/{profileId}": {
+      "schema": { "$ref": "#/entities/StudyProgramProfile" },
+      "description": "Profil resmi Program Studi D3 Pengawasan Epidemiologi."
+    },
+    "/programWorks/{programId}": {
+      "schema": { "$ref": "#/entities/ProgramWork" },
+      "description": "Daftar program kerja program studi."
+    },
+    "/programSubActivities/{subActivityId}": {
+      "schema": { "$ref": "#/entities/ProgramSubActivity" },
+      "description": "Subkegiatan program kerja."
+    },
+    "/performanceIndicators/{indicatorId}": {
+      "schema": { "$ref": "#/entities/PerformanceIndicator" },
+      "description": "Indikator kinerja program studi."
+    },
+    "/indicatorRealizations/{realizationId}": {
+      "schema": { "$ref": "#/entities/IndicatorRealization" },
+      "description": "Riwayat realisasi indikator."
+    },
+    "/indicatorEvaluations/{evaluationId}": {
+      "schema": { "$ref": "#/entities/IndicatorEvaluation" },
+      "description": "Evaluasi indikator kinerja."
+    },
+    "/agendas/{agendaId}": {
+      "schema": { "$ref": "#/entities/AgendaItem" },
+      "description": "Agenda & kegiatan program studi."
+    },
+    "/curricula/{curriculumId}": {
+      "schema": { "$ref": "#/entities/ProdiRecord" },
+      "description": "Data kurikulum aktif dan riwayat."
+    },
+    "/courses/{courseId}": {
+      "schema": { "$ref": "#/entities/ProdiRecord" },
+      "description": "Mata kuliah dan distribusi SKS."
+    },
+    "/cpl/{cplId}": {
+      "schema": { "$ref": "#/entities/ProdiRecord" },
+      "description": "Capaian Pembelajaran Lulusan (CPL)."
+    },
+    "/cpmk/{cpmkId}": {
+      "schema": { "$ref": "#/entities/ProdiRecord" },
+      "description": "CPMK dan Sub-CPMK."
+    },
+    "/rps/{rpsId}": {
+      "schema": { "$ref": "#/entities/ProdiRecord" },
+      "description": "Rencana Pembelajaran Semester (RPS)."
+    },
+    "/academicCalendars/{calendarId}": {
+      "schema": { "$ref": "#/entities/ProdiRecord" },
+      "description": "Kalender akademik tahunan dan semesteran."
+    },
+    "/pblActivities/{pblId}": {
+      "schema": { "$ref": "#/entities/ProdiRecord" },
+      "description": "Pelaksanaan Problem Based Learning (PBL)."
+    },
+    "/lectureMonitoring/{monitoringId}": {
+      "schema": { "$ref": "#/entities/ProdiRecord" },
+      "description": "Monitoring keterlaksanaan perkuliahan."
+    },
+    "/academicEvaluations/{evalId}": {
+      "schema": { "$ref": "#/entities/ProdiRecord" },
+      "description": "Evaluasi akademik dan tindak lanjut."
+    },
+    "/partners/{partnerId}": {
+      "schema": { "$ref": "#/entities/ProdiRecord" },
+      "description": "Database mitra kerja sama."
+    },
+    "/cooperationDocuments/{docId}": {
+      "schema": { "$ref": "#/entities/ProdiRecord" },
+      "description": "Dokumen MoU, MoA, dan IA."
+    },
+    "/cooperationImplementations/{implId}": {
+      "schema": { "$ref": "#/entities/ProdiRecord" },
+      "description": "Implementasi kegiatan kerja sama."
+    },
+    "/cooperationReports/{reportId}": {
+      "schema": { "$ref": "#/entities/ProdiRecord" },
+      "description": "Laporan pelaksanaan kerja sama."
+    },
+    "/satisfactionSurveys/{surveyId}": {
+      "schema": { "$ref": "#/entities/ProdiRecord" },
+      "description": "Konfigurasi kuesioner survei kepuasan mitra."
+    },
+    "/surveyResponses/{responseId}": {
+      "schema": { "$ref": "#/entities/ProdiRecord" },
+      "description": "Jawaban responden survei kepuasan mitra."
+    },
+    "/cooperationEvaluations/{evalId}": {
+      "schema": { "$ref": "#/entities/ProdiRecord" },
+      "description": "Evaluasi efektivitas kerja sama."
+    },
+    "/accreditationCriteria/{criterionId}": {
+      "schema": { "$ref": "#/entities/ProdiRecord" },
+      "description": "Kriteria instrumen akreditasi (9 kriteria fleksibel)."
+    },
+    "/accreditationElements/{elementId}": {
+      "schema": { "$ref": "#/entities/ProdiRecord" },
+      "description": "Elemen penilaian dan indikator akreditasi."
+    },
+    "/accreditationDocuments/{accDocId}": {
+      "schema": { "$ref": "#/entities/ProdiRecord" },
+      "description": "Tautan dokumen bukti dukung akreditasi."
+    },
+    "/qualityStandards/{standardId}": {
+      "schema": { "$ref": "#/entities/ProdiRecord" },
+      "description": "Standar dan indikator mutu PPEPP."
+    },
+    "/qualityAudits/{auditId}": {
+      "schema": { "$ref": "#/entities/ProdiRecord" },
+      "description": "Audit Mutu Internal dan Rapat Tinjauan Manajemen."
+    },
+    "/qualityFindings/{findingId}": {
+      "schema": { "$ref": "#/entities/ProdiRecord" },
+      "description": "Temuan audit dan evaluasi diri."
+    },
+    "/followUps/{followUpId}": {
+      "schema": { "$ref": "#/entities/ProdiRecord" },
+      "description": "Rencana tindak lanjut dan verifikasi penyelesaian."
+    },
+    "/lecturers/{lecturerId}": {
+      "schema": { "$ref": "#/entities/ProdiRecord" },
+      "description": "Data dosen dan SDM program studi."
+    },
+    "/studentStatistics/{statId}": {
+      "schema": { "$ref": "#/entities/ProdiRecord" },
+      "description": "Statistik agregat mahasiswa per angkatan."
+    },
+    "/budgets/{budgetId}": {
+      "schema": { "$ref": "#/entities/ProdiRecord" },
+      "description": "Pagu, realisasi, dan serapan anggaran."
+    },
+    "/documents/{documentId}": {
+      "schema": { "$ref": "#/entities/ProdiRecord" },
+      "description": "Metadata arsip dokumen terintegrasi (file disimpan di Firebase Storage)."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/ProdiRecord" },
+      "description": "Dokumen laporan otomatis (draft & final)."
+    },
+    "/reportHistory/{historyId}": {
+      "schema": { "$ref": "#/entities/ProdiRecord" },
+      "description": "Riwayat versi laporan."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/NotificationItem" },
+      "description": "Notifikasi pengguna."
+    },
+    "/activityLogs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Audit trail aktivitas sistem."
+    },
+    "/systemSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/ProdiRecord" },
+      "description": "Pengaturan aplikasi dan ukuran logo."
+    }
+  }
+}
