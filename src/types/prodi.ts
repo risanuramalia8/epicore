@@ -614,6 +614,54 @@ export interface FollowUpItem extends BaseProdiDoc {
   status: string;
 }
 
+export type SdmCategory = 'Dosen' | 'PLP' | 'Tendik';
+
+export const SDM_RANK_OPTIONS: Record<SdmCategory, string[]> = {
+  Dosen: ['Tenaga Pengajar', 'Asisten Ahli', 'Lektor', 'Lektor Kepala', 'Guru Besar'],
+  PLP: [
+    'PLP Terampil',
+    'PLP Mahir',
+    'PLP Penyelia',
+    'PLP Ahli Pertama',
+    'PLP Ahli Muda',
+    'PLP Ahli Madya',
+  ],
+  Tendik: [
+    'Tenaga Kependidikan (Tendik)',
+    'Staf Administrasi Akademik',
+    'Pustakawan',
+    'Arsiparis',
+    'Pranata Komputer / IT',
+    'Teknisi / Laboran',
+    'Pengelola Keuangan',
+  ],
+};
+
+export function classifySdmCategory(academicRank?: string): SdmCategory {
+  const rank = (academicRank || '').toLowerCase();
+  if (rank.includes('plp') || rank.includes('pranata laboratorium')) {
+    return 'PLP';
+  }
+  if (
+    rank.includes('tendik') ||
+    rank.includes('tenaga kependidikan') ||
+    rank.includes('staf') ||
+    rank.includes('administrasi') ||
+    rank.includes('pustakawan') ||
+    rank.includes('arsiparis') ||
+    rank.includes('pranata komputer') ||
+    rank.includes('teknisi') ||
+    rank.includes('laboran') ||
+    rank.includes('keuangan') ||
+    rank.includes('operator') ||
+    rank.includes('analis') ||
+    rank.includes('non-dosen')
+  ) {
+    return 'Tendik';
+  }
+  return 'Dosen';
+}
+
 export interface LecturerItem extends BaseProdiDoc {
   name: string;
   nidn: string;

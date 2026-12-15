@@ -15,6 +15,7 @@ import { exportReportToPdf, exportToExcel } from '../utils/exportUtils';
 import {
   type AccreditationElement,
   type BudgetItem,
+  classifySdmCategory,
   type CooperationDocument,
   type CooperationImplementation,
   INSTITUTION_NAME,
@@ -156,8 +157,12 @@ export function LaporanPage() {
         }
       } else if (t === 'Laporan Dosen dan SDM') {
         if (lecturers.length > 0) {
-          execution = `Tercatat ${lecturers.length} dosen tetap/pengampu di Program Studi ${PROGRAM_NAME}.`;
-          achievements = `Total penelitian: ${lecturers.reduce((s, l) => s + (l.researchCount || 0), 0)}, pengabdian: ${lecturers.reduce((s, l) => s + (l.communityServiceCount || 0), 0)}, publikasi: ${lecturers.reduce((s, l) => s + (l.publicationCount || 0), 0)}.`;
+          const dosenCount = lecturers.filter((l) => classifySdmCategory(l.academicRank) === 'Dosen').length;
+          const plpCount = lecturers.filter((l) => classifySdmCategory(l.academicRank) === 'PLP').length;
+          const tendikCount = lecturers.filter((l) => classifySdmCategory(l.academicRank) === 'Tendik').length;
+          const trainedCount = lecturers.filter((l) => Boolean(l.competencyTraining?.trim())).length;
+          execution = `Tercatat ${lecturers.length} SDM aktif di Program Studi ${PROGRAM_NAME}, terdiri atas ${dosenCount} Dosen, ${plpCount} PLP, dan ${tendikCount} Tenaga Kependidikan (Tendik/Staf).`;
+          achievements = `Total penelitian: ${lecturers.reduce((s, l) => s + (l.researchCount || 0), 0)}, pengabdian: ${lecturers.reduce((s, l) => s + (l.communityServiceCount || 0), 0)}, publikasi: ${lecturers.reduce((s, l) => s + (l.publicationCount || 0), 0)}. Pengembangan kompetensi berkelanjutan tercatat pada ${trainedCount} SDM.`;
         }
       } else if (t === 'Laporan Mahasiswa') {
         if (students.length > 0) {

@@ -135,7 +135,7 @@ export const SIDEBAR_MENU: NavItem[] = [
     path: '/dosen-sdm',
     icon: Users,
     subMenus: [
-      { label: 'Direktori Dosen', path: '/dosen-sdm?tab=direktori' },
+      { label: 'Direktori Dosen & Tendik/PLP', path: '/dosen-sdm?tab=direktori' },
       { label: 'Tridharma & Kompetensi', path: '/dosen-sdm?tab=tridharma' },
     ],
   },
