@@ -14,6 +14,7 @@ import {
   updateProdiDoc,
 } from '../firebase';
 import {
+  ACCREDITATION_UNGGUL_SUBCRITERIA,
   type AccreditationCriterion,
   type AccreditationElement,
   type ArchiveDocument,
@@ -83,13 +84,22 @@ export function AkreditasiPage() {
       criterionNumber: c.criterionNumber,
       title: c.title,
       agency: 'LAM-PTKes',
-      instrumentVersion: '9 Kriteria',
+      instrumentVersion: 'APS Kualitatif 8 Kriteria',
+      description: c.description,
       createdBy: '',
       updatedBy: '',
     }));
   }, [criteria]);
 
-  const initNineCriteria = async () => {
+  const needsSyncToEight = useMemo(() => {
+    if (criteria.length === 0) return false;
+    return (
+      criteria.some((c) => c.criterionNumber === 9) ||
+      criteria.some((c) => (c.instrumentVersion || '').includes('9 Kriteria'))
+    );
+  }, [criteria]);
+
+  const initEightCriteria = async () => {
     for (const c of DEFAULT_ACCREDITATION_CRITERIA) {
       await createProdiDoc(
         'accreditationCriteria',
@@ -98,12 +108,58 @@ export function AkreditasiPage() {
           criterionNumber: c.criterionNumber,
           title: c.title,
           agency: 'LAM-PTKes',
-          instrumentVersion: 'Instrumen 9 Kriteria',
+          instrumentVersion: 'APS Kualitatif 8 Kriteria',
+          description: c.description,
         },
-        `Menginisialisasi Kriteria ${c.criterionNumber}`
+        `Menginisialisasi Kriteria ${c.criterionNumber} (APS Kualitatif LAM-PTKes 2025)`
       );
     }
-    showToast('Template 9 Kriteria LAM-PTKes berhasil disimpan ke database.');
+    showToast('Template 8 Kriteria Kualitatif LAM-PTKes berhasil disimpan ke database.');
+    await loadAll();
+  };
+
+  const syncToEightCriteria = async () => {
+    for (const c of DEFAULT_ACCREDITATION_CRITERIA) {
+      const existing = criteria.find((item) => item.criterionNumber === c.criterionNumber);
+      if (existing) {
+        await updateProdiDoc(
+          'accreditationCriteria',
+          existing.id,
+          {
+            criterionNumber: c.criterionNumber,
+            title: c.title,
+            agency: 'LAM-PTKes',
+            instrumentVersion: 'APS Kualitatif 8 Kriteria',
+            description: c.description,
+          },
+          `Memperbarui Kriteria ${c.criterionNumber} ke APS Kualitatif 8 Kriteria`
+        );
+      } else {
+        await createProdiDoc(
+          'accreditationCriteria',
+          `crit_${c.criterionNumber}`,
+          {
+            criterionNumber: c.criterionNumber,
+            title: c.title,
+            agency: 'LAM-PTKes',
+            instrumentVersion: 'APS Kualitatif 8 Kriteria',
+            description: c.description,
+          },
+          `Menambahkan Kriteria ${c.criterionNumber} (APS Kualitatif LAM-PTKes 2025)`
+        );
+      }
+    }
+    if (isAdminOrLeader) {
+      const legacyNine = criteria.filter((item) => item.criterionNumber === 9);
+      for (const oldCrit of legacyNine) {
+        await deleteProdiDoc(
+          'accreditationCriteria',
+          oldCrit.id,
+          'Menghapus Kriteria 9 lama setelah penyesuaian ke 8 Kriteria LAM-PTKes 2025'
+        );
+      }
+    }
+    showToast('Daftar kriteria berhasil disinkronkan ke 8 Kriteria Kualitatif LAM-PTKes 2025.');
     await loadAll();
   };
 
@@ -132,12 +188,12 @@ export function AkreditasiPage() {
         <div>
           <h1 className="text-lg font-bold text-[#524187]">Akreditasi Program Studi</h1>
           <p className="text-xs text-[#77727F]">
-            Instrumen 9 Kriteria fleksibel dengan penautan bukti dokumen lintas modul tanpa duplikasi unggahan
+            Instrumen APS Kualitatif 8 Kriteria LAM-PTKes (Buku IV &amp; Peraturan BAN-PT No. 5/2025) dengan penautan bukti dokumen lintas modul
           </p>
         </div>
         <div className="flex items-center gap-1 p-1 bg-white border border-[#EAE6F0] rounded-lg w-fit">
           {[
-            { id: 'ringkasan', label: 'Ringkasan 9 Kriteria' },
+            { id: 'ringkasan', label: 'Ringkasan 8 Kriteria' },
             { id: 'elemen', label: `Elemen Penilaian (${elements.length})` },
             { id: 'kriteria', label: 'Pengaturan Kriteria' },
           ].map((t) => (
@@ -170,29 +226,36 @@ export function AkreditasiPage() {
             </ResponsiveContainer>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
             {effectiveCriteria.map((c) => {
               const items = elements.filter((e) => e.criterionNumber === c.criterionNumber);
               const ready = items.filter((e) => e.status === 'Lengkap' || e.status === 'Terverifikasi').length;
               const pct = items.length ? Math.round((ready / items.length) * 100) : 0;
               return (
-                <div key={c.id} className="bg-white border border-[#EAE6F0] rounded-xl p-4 space-y-2">
-                  <div className="flex justify-between items-center text-xs">
-                    <span className="font-mono font-semibold text-[#524187]">Kriteria {c.criterionNumber}</span>
-                    <span className="tabular-nums font-semibold">{pct}%</span>
+                <div key={c.id} className="bg-white border border-[#EAE6F0] rounded-xl p-4 flex flex-col justify-between gap-3">
+                  <div className="space-y-1.5">
+                    <div className="flex justify-between items-center text-xs">
+                      <span className="font-mono font-semibold text-[#524187]">Kriteria {c.criterionNumber}</span>
+                      <span className="tabular-nums font-semibold">{pct}%</span>
+                    </div>
+                    <p className="text-xs font-semibold text-[#302B3A] leading-snug">{c.title}</p>
+                    {c.description && (
+                      <p className="text-[11px] text-[#77727F] leading-relaxed">{c.description}</p>
+                    )}
                   </div>
-                  <p className="text-xs font-semibold text-[#302B3A]">{c.title}</p>
-                  <p className="text-[11px] text-[#77727F]">{ready} / {items.length} elemen siap</p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedCrit(c.criterionNumber);
-                      setSearchParams({ tab: 'elemen' });
-                    }}
-                    className="text-xs font-medium text-[#8E58B8] hover:underline cursor-pointer"
-                  >
-                    Kelola Elemen
-                  </button>
+                  <div className="space-y-1.5 pt-1 border-t border-[#EAE6F0]/70">
+                    <p className="text-[11px] text-[#77727F]">{ready} / {items.length} elemen siap</p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedCrit(c.criterionNumber);
+                        setSearchParams({ tab: 'elemen' });
+                      }}
+                      className="text-xs font-medium text-[#8E58B8] hover:underline cursor-pointer"
+                    >
+                      Kelola Elemen
+                    </button>
+                  </div>
                 </div>
               );
             })}
@@ -208,7 +271,7 @@ export function AkreditasiPage() {
               onChange={(e) => setSelectedCrit(e.target.value === 'all' ? 'all' : Number(e.target.value))}
               className="px-3 py-2 text-xs bg-[#F8F7FB] border border-[#EAE6F0] rounded-lg"
             >
-              <option value="all">Semua 9 Kriteria</option>
+              <option value="all">Semua 8 Kriteria</option>
               {effectiveCriteria.map((c) => (
                 <option key={c.criterionNumber} value={c.criterionNumber}>
                   K{c.criterionNumber} — {c.title}
@@ -298,31 +361,72 @@ export function AkreditasiPage() {
       )}
 
       {tab === 'kriteria' && (
-        <div className="bg-white border border-[#EAE6F0] rounded-xl p-5 space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-sm font-semibold text-[#302B3A]">Instrumen 9 Kriteria Akreditasi</h2>
-              <p className="text-xs text-[#77727F]">Sesuaikan judul atau versi instrumen lembaga akreditasi</p>
-            </div>
-            {canEdit && criteria.length === 0 && (
-              <button
-                type="button"
-                onClick={() => void initNineCriteria()}
-                className="px-4 py-2 rounded-lg bg-[#524187] text-white text-xs font-medium cursor-pointer"
-              >
-                Simpan Template 9 Kriteria
-              </button>
-            )}
-          </div>
-          <div className="divide-y divide-[#EAE6F0] text-xs">
-            {effectiveCriteria.map((c) => (
-              <div key={c.id} className="py-2.5 flex justify-between">
-                <span className="font-medium text-[#302B3A]">
-                  Kriteria {c.criterionNumber}: {c.title}
-                </span>
-                <span className="text-[#77727F]">{c.agency} · {c.instrumentVersion}</span>
+        <div className="space-y-5">
+          <div className="bg-white border border-[#EAE6F0] rounded-xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-semibold text-[#302B3A]">
+                  Instrumen APS Kualitatif 8 Kriteria (LAM-PTKes 2025)
+                </h2>
+                <p className="text-xs text-[#77727F]">
+                  Mengacu pada Buku IV Kualitatif LAM-PTKes serta Peraturan BAN-PT Nomor 5 Tahun 2025
+                </p>
               </div>
-            ))}
+              {canEdit && criteria.length === 0 && (
+                <button
+                  type="button"
+                  onClick={() => void initEightCriteria()}
+                  className="px-4 py-2 rounded-lg bg-[#524187] text-white text-xs font-medium cursor-pointer"
+                >
+                  Simpan Template 8 Kriteria
+                </button>
+              )}
+              {canEdit && needsSyncToEight && (
+                <button
+                  type="button"
+                  onClick={() => void syncToEightCriteria()}
+                  className="px-4 py-2 rounded-lg bg-[#524187] text-white text-xs font-medium cursor-pointer"
+                >
+                  Perbarui ke 8 Kriteria (LAM-PTKes 2025)
+                </button>
+              )}
+            </div>
+            <div className="divide-y divide-[#EAE6F0] text-xs">
+              {effectiveCriteria.map((c) => (
+                <div key={c.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <p className="font-medium text-[#302B3A]">
+                      Kriteria {c.criterionNumber}: {c.title}
+                    </p>
+                    {c.description && (
+                      <p className="text-[11px] text-[#77727F] mt-0.5">{c.description}</p>
+                    )}
+                  </div>
+                  <span className="text-[#77727F] shrink-0">{c.agency} · {c.instrumentVersion}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="bg-white border border-[#EAE6F0] rounded-xl p-5 space-y-3">
+            <div>
+              <h3 className="text-sm font-semibold text-[#302B3A]">
+                9 Subkriteria Syarat Perlu Terakreditasi Unggul (Peraturan BAN-PT No. 5 Tahun 2025)
+              </h3>
+              <p className="text-xs text-[#77727F] mt-0.5">
+                Dalam penilaian APS Kualitatif LAM-PTKes, pencapaian peringkat Terakreditasi Unggul mensyaratkan pemenuhan komponen berikut (maksimal 4 subkriteria berpredikat Memenuhi Sebagian dan lainnya harus Memenuhi).
+              </p>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
+              {ACCREDITATION_UNGGUL_SUBCRITERIA.map((sub) => (
+                <div key={sub.number} className="p-3 rounded-lg bg-[#F8F7FB] border border-[#EAE6F0]">
+                  <p className="font-mono text-[11px] font-semibold text-[#524187]">
+                    Subkriteria {sub.number} · Kriteria {sub.criterionNumber}
+                  </p>
+                  <p className="text-[#302B3A] font-medium mt-0.5">{sub.title}</p>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       )}

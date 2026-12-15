@@ -459,7 +459,7 @@
     },
     "/accreditationCriteria/{criterionId}": {
       "schema": { "$ref": "#/entities/ProdiRecord" },
-      "description": "Kriteria instrumen akreditasi (9 kriteria fleksibel)."
+      "description": "Kriteria instrumen akreditasi (8 kriteria kualitatif LAM-PTKes / BAN-PT No. 5/2025)."
     },
     "/accreditationElements/{elementId}": {
       "schema": { "$ref": "#/entities/ProdiRecord" },

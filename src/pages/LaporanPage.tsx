@@ -146,7 +146,7 @@ export function LaporanPage() {
       } else if (t === 'Laporan Akreditasi') {
         if (acc.length > 0) {
           const ready = acc.filter((e) => e.status === 'Lengkap' || e.status === 'Terverifikasi').length;
-          execution = `Monitoring ${acc.length} elemen penilaian akreditasi pada 9 kriteria.`;
+          execution = `Monitoring ${acc.length} elemen penilaian akreditasi pada 8 kriteria kualitatif LAM-PTKes.`;
           achievements = `Kesiapan dokumen elemen akreditasi mencapai ${Math.round((ready / acc.length) * 100)}%.`;
         }
       } else if (t === 'Laporan Penjaminan Mutu') {

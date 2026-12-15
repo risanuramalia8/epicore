@@ -470,16 +470,67 @@ export interface CooperationEvaluation extends BaseProdiDoc {
 }
 
 export const DEFAULT_ACCREDITATION_CRITERIA = [
-  { criterionNumber: 1, title: 'Visi, Misi, Tujuan dan Strategi' },
-  { criterionNumber: 2, title: 'Tata Pamong, Tata Kelola dan Kerja Sama' },
-  { criterionNumber: 3, title: 'Mahasiswa' },
-  { criterionNumber: 4, title: 'Sumber Daya Manusia' },
-  { criterionNumber: 5, title: 'Keuangan, Sarana dan Prasarana' },
-  { criterionNumber: 6, title: 'Pendidikan' },
-  { criterionNumber: 7, title: 'Penelitian' },
-  { criterionNumber: 8, title: 'Pengabdian kepada Masyarakat' },
-  { criterionNumber: 9, title: 'Luaran dan Capaian Tridharma' },
+  {
+    criterionNumber: 1,
+    title: 'Visi, Misi, Tujuan, dan Strategi',
+    description:
+      'Kejelasan, keselarasan, keterlibatan pemangku kepentingan, dan evaluasi pencapaian VMTS UPPS/Program Studi.',
+  },
+  {
+    criterionNumber: 2,
+    title: 'Kurikulum',
+    description:
+      'Perancangan, pelaksanaan, evaluasi, dan pemutakhiran kurikulum berbasis kompetensi sesuai SN-Dikti dan profil lulusan.',
+  },
+  {
+    criterionNumber: 3,
+    title: 'Penilaian',
+    description:
+      'Sistem penilaian dalam mendukung pembelajaran yang objektif, transparan, dan akuntabel (Syarat Perlu Unggul BAN-PT No. 5/2025).',
+  },
+  {
+    criterionNumber: 4,
+    title: 'Mahasiswa',
+    description:
+      'Rekrutmen, konseling dan dukungan mahasiswa, lingkungan kerja dan belajar mahasiswa, prestasi, dan tracer study.',
+  },
+  {
+    criterionNumber: 5,
+    title: 'Dosen, Tenaga Kependidikan, Penelitian, dan Pengabdian kepada Masyarakat',
+    description:
+      'Kecukupan, kualifikasi, pengembangan profesional berkelanjutan dosen & tendik, serta mutu penelitian dan PkM.',
+  },
+  {
+    criterionNumber: 6,
+    title: 'Sarana, Prasarana Pendidikan, dan Keuangan',
+    description:
+      'Ketersediaan sarana-prasarana pembelajaran/praktikum, sumber informasi, serta kecukupan dan akuntabilitas sumber daya keuangan.',
+  },
+  {
+    criterionNumber: 7,
+    title: 'Penjaminan Mutu',
+    description:
+      'Keterlaksanaan Sistem Penjaminan Mutu Internal (SPMI) siklus PPEPP secara berkelanjutan pada UPPS dan Program Studi.',
+  },
+  {
+    criterionNumber: 8,
+    title: 'Tata Kelola dan Administrasi',
+    description:
+      'Tata pamong, kepemimpinan, keterlibatan mahasiswa & dosen dalam tata kelola, kerja sama, dan sistem administrasi.',
+  },
 ];
+
+export const ACCREDITATION_UNGGUL_SUBCRITERIA = [
+  { number: 1, criterionNumber: 3, title: 'Penilaian dalam Mendukung Pembelajaran' },
+  { number: 2, criterionNumber: 4, title: 'Konseling dan Dukungan Mahasiswa' },
+  { number: 3, criterionNumber: 4, title: 'Lingkungan Kerja dan Belajar Mahasiswa' },
+  { number: 4, criterionNumber: 5, title: 'Pengembangan Profesional Berkelanjutan untuk Dosen' },
+  { number: 5, criterionNumber: 5, title: 'Pengembangan Tenaga Kependidikan' },
+  { number: 6, criterionNumber: 6, title: 'Sumber Informasi' },
+  { number: 7, criterionNumber: 6, title: 'Sumber Daya Keuangan' },
+  { number: 8, criterionNumber: 8, title: 'Keterlibatan Mahasiswa dan Dosen dalam Tata Kelola' },
+  { number: 9, criterionNumber: 8, title: 'Administrasi' },
+] as const;
 
 export interface AccreditationCriterion extends BaseProdiDoc {
   criterionNumber: number;

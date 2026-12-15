@@ -113,7 +113,7 @@ export const SIDEBAR_MENU: NavItem[] = [
     path: '/akreditasi',
     icon: Award,
     subMenus: [
-      { label: 'Ringkasan 9 Kriteria', path: '/akreditasi?tab=ringkasan' },
+      { label: 'Ringkasan 8 Kriteria', path: '/akreditasi?tab=ringkasan' },
       { label: 'Elemen & Bukti Dukung', path: '/akreditasi?tab=elemen' },
       { label: 'Pengaturan Kriteria', path: '/akreditasi?tab=kriteria' },
     ],
